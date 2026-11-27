@@ -2,7 +2,7 @@
 from flask import Flask
 from sqlalchemy import func, select
 from .api import register_blueprints
-from .core.config import STATIC_DIR
+from .core.config import STATIC_DIR, get_secret_key
 from .core.errors import register_error_handlers
 from .db.models import Finding
 from .db.session import get_session, init_db
@@ -10,6 +10,9 @@ from .ingest.pipeline import run_pipeline
 
 
 def create_app(test_config=None):
+    # Fail fast if SECRET_KEY is missing and DEMO_MODE is not enabled
+    get_secret_key()
+
     app = Flask(__name__, static_folder=STATIC_DIR, static_url_path='')
     if test_config:
         app.config.update(test_config)

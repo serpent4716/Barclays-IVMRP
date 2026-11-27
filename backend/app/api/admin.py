@@ -4,7 +4,7 @@ from ..auth.rbac import need
 from ..auth.users import list_users, get_user_by_username, create_user
 from ..core.config import ROLES
 from ..core.logging import audit_event
-from ..core.security import rjson
+from ..core.security import rjson, validate_password
 from ..db.session import get_connection
 from ..db.repository import (
     get_audit_log, get_intel, get_teams, get_sources,
@@ -35,6 +35,9 @@ def add_user():
             return jsonify(error=f'{req_field} is required'), 400
     if b['role'] not in ROLES:
         return jsonify(error=f'invalid role; must be one of {ROLES}'), 400
+    ok_pwd, pwd_err = validate_password(b['password'])
+    if not ok_pwd:
+        return jsonify(error=pwd_err), 400
 
     conn = get_connection()
     try:

@@ -2,10 +2,11 @@
 import datetime as dt
 import json
 import os
+import secrets
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from werkzeug.security import generate_password_hash
-from ...core.config import SEED_DIR
+from ...core.config import SEED_DIR, is_demo_mode
 from ..models import (
     AiPrompt, Asset, AssetRelationship, CategoryGuidance, IntelEpss, IntelKev,
     IntelNvd, IntelWeight, SourceConfig, SourceRecord, TeamDescription,
@@ -139,13 +140,15 @@ def seed_from_json(session):
 
 def seed_default_users(session):
     now_str = str(dt.datetime.now())[:19]
+    demo = is_demo_mode()
+    admin_pwd = os.environ.get('SEED_ADMIN_PASSWORD') or ('admin123' if demo else secrets.token_urlsafe(18))
     default_users = [
-        ('USR-0001', 'admin', 'admin123', 'admin', None, 'Platform Administrator', 'admin@example.com'),
-        ('USR-0002', 'analyst', 'analyst123', 'analyst', None, 'Security Analyst', 'analyst@example.com'),
-        ('USR-0003', 'manager', 'manager123', 'manager', None, 'Vulnerability Manager', 'manager@example.com'),
-        ('USR-0004', 'owner', 'owner123', 'owner', 'backend-dev-team', 'Backend Team Lead', 'owner@example.com'),
-        ('USR-0005', 'executive', 'executive123', 'executive', None, 'Chief Information Security Officer', 'ciso@example.com'),
-        ('USR-0006', 'auditor', 'auditor123', 'auditor', None, 'External Compliance Auditor', 'auditor@example.com'),
+        ('USR-0001', 'admin', admin_pwd, 'admin', None, 'Platform Administrator', 'admin@example.com'),
+        ('USR-0002', 'analyst', 'analyst123' if demo else secrets.token_urlsafe(18), 'analyst', None, 'Security Analyst', 'analyst@example.com'),
+        ('USR-0003', 'manager', 'manager123' if demo else secrets.token_urlsafe(18), 'manager', None, 'Vulnerability Manager', 'manager@example.com'),
+        ('USR-0004', 'owner', 'owner123' if demo else secrets.token_urlsafe(18), 'owner', 'backend-dev-team', 'Backend Team Lead', 'owner@example.com'),
+        ('USR-0005', 'executive', 'executive123' if demo else secrets.token_urlsafe(18), 'executive', None, 'Chief Information Security Officer', 'ciso@example.com'),
+        ('USR-0006', 'auditor', 'auditor123' if demo else secrets.token_urlsafe(18), 'auditor', None, 'External Compliance Auditor', 'auditor@example.com'),
     ]
     for uid, u, p, r, tm, name, email in default_users:
         stmt = pg_insert(User).values(

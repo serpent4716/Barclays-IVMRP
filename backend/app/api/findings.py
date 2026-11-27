@@ -1,6 +1,6 @@
 """Findings and explainable risk API routes."""
 from flask import Blueprint, jsonify, request
-from ..auth.rbac import need
+from ..auth.rbac import current_user, need
 from ..db.session import get_connection
 from ..db.repository import (
     get_assets, get_intel, get_findings, get_tasks, get_exceptions, get_categories
@@ -13,6 +13,10 @@ bp = Blueprint('findings_api', __name__)
 _public = lambda f: {k: v for k, v in f.items() if k != 'risk_factors'}
 
 
+def _is_owner_forbidden(user, finding):
+    return bool(user and user.get('role') == 'owner' and finding.get('fix_team') != user.get('team'))
+
+
 @bp.get('/api/findings')
 @need()
 def findings():
@@ -21,8 +25,13 @@ def findings():
         all_findings = get_findings(conn)
     finally:
         conn.close()
+    u = current_user()
     r = sorted(all_findings.values(), key=lambda f: -f['risk_score'])
+    if u and u.get('role') == 'owner':
+        r = [f for f in r if f['fix_team'] == u.get('team')]
     for k in ('asset_id', 'risk_level', 'urgency', 'status', 'fix_team', 'business_unit'):
+        if k == 'fix_team' and u and u.get('role') == 'owner':
+            continue
         if request.args.get(k):
             r = [f for f in r if f[k] == request.args.get(k)]
     return jsonify([_public(f) for f in r[:int(request.args.get('limit', 500))]])
@@ -36,7 +45,11 @@ def risk(fid):
         f = get_findings(conn).get(fid)
     finally:
         conn.close()
-    return jsonify(f) if f else (jsonify(error='not found'), 404)
+    if not f:
+        return jsonify(error='not found'), 404
+    if _is_owner_forbidden(current_user(), f):
+        return jsonify(error='forbidden: finding belongs to another team'), 403
+    return jsonify(f)
 
 
 @bp.get('/api/findings/<fid>/detail')
@@ -47,6 +60,8 @@ def detail(fid):
         f = get_findings(conn).get(fid)
         if not f:
             return jsonify(error='not found'), 404
+        if _is_owner_forbidden(current_user(), f):
+            return jsonify(error='forbidden: finding belongs to another team'), 403
         assets = get_assets(conn)
         intel = get_intel(conn)
         tasks = get_tasks(conn)

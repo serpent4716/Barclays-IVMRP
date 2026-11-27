@@ -66,15 +66,15 @@ README.md
 
 ## Phase 2: Security fixes and known bugs [core]
 
-- [ ] 2.1 Remove the passwordless `tok-<role>` token. Tests log in and use real tokens.
-- [ ] 2.2 `POST /api/signup`: force role `analyst` unless the caller is an authenticated admin. Reject `admin` on public signup. Optionally disable public signup by config.
-- [ ] 2.3 Remove the hardcoded default `SECRET_KEY` from code and compose. Refuse to start if unset unless `DEMO_MODE=1`. Change default `<role>123` passwords unless `DEMO_MODE=1`.
-- [ ] 2.4 Enforce team scoping on the server for role `owner` on tasks, findings, exceptions and detail endpoints. Ignore `?team=` for owners.
-- [ ] 2.5 Login rate limiting and lockout. Password policy. Token expiry and revocation.
-- [ ] 2.6 Reassign audit line bug: capture the old team before overwriting (currently logs `X -> X`).
-- [ ] 2.7 KEV sync: return `source: live` or `source: fallback`. Never report `ok` when the download failed. Show it in the UI.
-- [ ] 2.8 Exceptions and audit entries store the username, not the role.
-- [ ] 2.9 Tests for each item. Acceptance: unauthenticated `Bearer tok-admin` returns 401, public admin signup rejected, owner cannot read other teams.
+- [x] 2.1 Remove the passwordless `tok-<role>` token. Tests log in and use real tokens.
+- [x] 2.2 `POST /api/signup`: force role `analyst` unless the caller is an authenticated admin. Reject `admin` on public signup. Optionally disable public signup by config.
+- [x] 2.3 Remove the hardcoded default `SECRET_KEY` from code and compose. Refuse to start if unset unless `DEMO_MODE=1`. Change default `<role>123` passwords unless `DEMO_MODE=1`.
+- [x] 2.4 Enforce team scoping on the server for role `owner` on tasks, findings, exceptions and detail endpoints. Ignore `?team=` for owners.
+- [x] 2.5 Login rate limiting and lockout. Password policy. Token expiry and revocation.
+- [x] 2.6 Reassign audit line bug: capture the old team before overwriting (currently logs `X -> X`).
+- [x] 2.7 KEV sync: return `source: live` or `source: fallback`. Never report `ok` when the download failed. Show it in the UI.
+- [x] 2.8 Exceptions and audit entries store the username, not the role.
+- [x] 2.9 Tests for each item. Acceptance: unauthenticated `Bearer tok-admin` returns 401, public admin signup rejected, owner cannot read other teams.
 
 ## Phase 3: Import screen and ingestion framework [core]
 

@@ -27,8 +27,8 @@ def tasks():
     u = current_user()
     req_team = request.args.get('team')
 
-    if not req_team and u and u.get('role') == 'owner' and u.get('team'):
-        r = [t for t in r if t['fix_team'] == u['team']]
+    if u and u.get('role') == 'owner':
+        r = [t for t in r if t['fix_team'] == u.get('team')]
     elif req_team and req_team != 'all':
         r = [t for t in r if t['fix_team'] == req_team]
 
@@ -49,11 +49,14 @@ def upd(tid):
         return jsonify(error='bad status'), 400
 
     cl = str(get_today()) if st == 'CLOSED' else None
+    u = current_user()
     conn = get_connection()
     try:
         t = get_tasks(conn).get(tid)
         if not t:
             return jsonify(error='not found'), 404
+        if u and u.get('role') == 'owner' and t['fix_team'] != u.get('team'):
+            return jsonify(error='forbidden: task belongs to another team'), 403
         update_task_status(conn, tid, st, cl)
         t = get_tasks(conn).get(tid)
     finally:
@@ -92,9 +95,13 @@ def od():
         findings = get_findings(conn)
     finally:
         conn.close()
+    u = current_user()
+    tasks_list = all_tasks.values()
+    if u and u.get('role') == 'owner':
+        tasks_list = [t for t in tasks_list if t['fix_team'] == u.get('team')]
     return jsonify([
         dict(t, escalated=True, escalate_to='vulnerability-manager')
-        for t in all_tasks.values()
+        for t in tasks_list
         if is_overdue(t, findings)
     ])
 

@@ -49,8 +49,33 @@ DEFAULT_PROMPTS = {
 }
 
 
+def is_demo_mode():
+    return os.environ.get('DEMO_MODE', '').strip().lower() in ('1', 'true', 'yes')
+
+
+def allow_public_signup():
+    return os.environ.get('ALLOW_PUBLIC_SIGNUP', '1').strip().lower() in ('1', 'true', 'yes')
+
+
+def get_token_ttl():
+    return int(os.environ.get('TOKEN_TTL_SECONDS', str(86400 * 7)))
+
+
+def get_login_max_attempts():
+    return int(os.environ.get('LOGIN_MAX_ATTEMPTS', '5'))
+
+
+def get_login_lockout_seconds():
+    return int(os.environ.get('LOGIN_LOCKOUT_SECONDS', '300'))
+
+
 def get_secret_key():
-    return os.environ.get('SECRET_KEY', 'ivmrp-secret-key-enterprise-2026')
+    key = os.environ.get('SECRET_KEY', '').strip()
+    if key:
+        return key
+    if is_demo_mode():
+        return 'ivmrp-demo-secret-key-2026'
+    raise RuntimeError('SECRET_KEY environment variable must be set unless DEMO_MODE=1')
 
 
 def get_gemini_key():

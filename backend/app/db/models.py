@@ -226,3 +226,20 @@ class User(Base):
     full_name: Mapped[str | None] = mapped_column(String(255))
     email: Mapped[str | None] = mapped_column(String(255))
     created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class RevokedToken(Base):
+    __tablename__ = 'revoked_tokens'
+
+    jti: Mapped[str] = mapped_column(String(64), primary_key=True)
+    revoked_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    expires_at: Mapped[str | None] = mapped_column(String(32))
+
+
+class LoginAttempt(Base):
+    __tablename__ = 'login_attempts'
+
+    username: Mapped[str] = mapped_column(String(128), primary_key=True)
+    failed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    locked_until: Mapped[str | None] = mapped_column(String(32))
+    updated_at: Mapped[str] = mapped_column(String(32), nullable=False)

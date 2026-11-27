@@ -1,6 +1,6 @@
 """Stateless ingestion, normalization, scoring, and non-destructive DB pipeline."""
 import datetime as dt
-from ..auth.rbac import current_role
+from ..auth.rbac import current_user
 from ..db.session import get_session
 from ..db.repository import (
     get_assets, get_intel, get_teams, get_sources, get_findings,
@@ -69,7 +69,9 @@ def run_pipeline(database_url=None, actor=None):
         findings = get_findings(session)
         duplicates_merged = raw_count - len(errors) - len(findings)
         log_pipeline_run(session, len(sources), raw_count, len(findings), duplicates_merged, errors)
-        log_audit(session, actor or current_role() or 'system', 'pipeline_run',
+        u = current_user()
+        actor_name = actor or (u['username'] if u else 'system')
+        log_audit(session, actor_name, 'pipeline_run',
                   f"sources={len(sources)} raw={raw_count} canonical={len(findings)} errors={len(errors)}")
 
         return dict(

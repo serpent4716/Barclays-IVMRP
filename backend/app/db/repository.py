@@ -6,9 +6,9 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from werkzeug.security import generate_password_hash
 from .models import (
     AiPrompt, Asset, AssetRelationship, AuditLog, CategoryGuidance, Finding,
-    IntelEpss, IntelKev, IntelNvd, IntelWeight, PipelineRun, RiskException,
-    SourceConfig, SourceRecord, Task, TeamDescription, TeamRouting,
-    TeamUrgency, User
+    IntelEpss, IntelKev, IntelNvd, IntelWeight, LoginAttempt, PipelineRun,
+    RevokedToken, RiskException, SourceConfig, SourceRecord, Task,
+    TeamDescription, TeamRouting, TeamUrgency, User
 )
 
 
@@ -533,3 +533,59 @@ def process_expired_exceptions(session, today_str):
             f.status = 'ASSIGNED'
     session.commit()
     return expired
+
+
+def revoke_token(session, jti, expires_at=None):
+    now_str = dt.datetime.now(dt.timezone.utc).isoformat()
+    stmt = pg_insert(RevokedToken).values(
+        jti=jti, revoked_at=now_str, expires_at=expires_at
+    ).on_conflict_do_nothing(index_elements=['jti'])
+    session.execute(stmt)
+    session.commit()
+
+
+def is_token_revoked(session, jti):
+    if not jti:
+        return False
+    return session.get(RevokedToken, jti) is not None
+
+
+def check_login_lockout(session, username):
+    """Returns remaining lockout seconds if user is locked out, else 0."""
+    row = session.get(LoginAttempt, username)
+    if not row or not row.locked_until:
+        return 0
+    now = dt.datetime.now(dt.timezone.utc)
+    locked_until = dt.datetime.fromisoformat(row.locked_until)
+    if locked_until > now:
+        return max(1, int((locked_until - now).total_seconds()))
+    return 0
+
+
+def record_login_failure(session, username, max_attempts, lockout_seconds):
+    now = dt.datetime.now(dt.timezone.utc)
+    now_str = now.isoformat()
+    row = session.get(LoginAttempt, username)
+    if not row:
+        failed_count = 1
+        locked_until = (now + dt.timedelta(seconds=lockout_seconds)).isoformat() if failed_count >= max_attempts else None
+        session.add(LoginAttempt(username=username, failed_count=failed_count, locked_until=locked_until, updated_at=now_str))
+    else:
+        if row.locked_until and dt.datetime.fromisoformat(row.locked_until) <= now:
+            row.failed_count = 1
+            row.locked_until = None
+        else:
+            row.failed_count += 1
+        if row.failed_count >= max_attempts:
+            row.locked_until = (now + dt.timedelta(seconds=lockout_seconds)).isoformat()
+        row.updated_at = now_str
+    session.commit()
+
+
+def reset_login_failures(session, username):
+    row = session.get(LoginAttempt, username)
+    if row:
+        row.failed_count = 0
+        row.locked_until = None
+        row.updated_at = dt.datetime.now(dt.timezone.utc).isoformat()
+        session.commit()

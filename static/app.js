@@ -352,8 +352,17 @@ async function runSlaScan(){
 async function syncFeeds(){
   toast('Syncing threat feeds...');
   const r=await api('/api/feeds/sync','POST');
-  toast(r.status<300?`Synced: ${r.data.cves_processed} CVEs, ${r.data.new_kevs_added} new KEVs`:'Error: '+(r.data.error||r.status));
-  if(r.status<300)load();
+  if(r.status<300){
+    const src=r.data.source||'live';
+    if(r.data.status==='degraded'||src==='fallback'){
+      toast(`KEV sync degraded (source: ${src}): ${r.data.cves_processed} fallback CVEs used`);
+    }else{
+      toast(`Synced (${src}): ${r.data.cves_processed} CVEs, ${r.data.new_kevs_added} new KEVs`);
+    }
+    load();
+  }else{
+    toast('Error: '+(r.data.error||r.status));
+  }
 }
 
 async function uploadScan(){
@@ -467,7 +476,7 @@ function menu(e){
   }
 }
 
-const logout=()=>{localStorage.clear();location='index.html';};
+const logout=async()=>{if(localStorage.tok){try{await api('/api/logout','POST');}catch(e){}}localStorage.clear();location='index.html';};
 
 async function loginAs(u){
   const r=await api('/api/login','POST',{username:u,password:u+'123'});

@@ -1,14 +1,21 @@
-"""Token creation and verification."""
+"""Token creation, expiry, and revocation verification."""
+import datetime as dt
+import uuid
 from itsdangerous import BadSignature, SignatureExpired
-from ..core.config import ROLES
+from ..core.config import get_token_ttl
 from ..core.security import get_token_serializer
-from ..db.session import get_connection
-from ..db.repository import get_user_by_username
+from ..db.session import get_session
+from ..db.repository import is_token_revoked
 
 
 def create_token(user):
     serializer = get_token_serializer()
+    jti = uuid.uuid4().hex
+    ttl = get_token_ttl()
+    exp = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=ttl)).isoformat()
     return serializer.dumps(dict(
+        jti=jti,
+        exp=exp,
         user_id=user['user_id'],
         username=user['username'],
         role=user['role'],
@@ -20,23 +27,19 @@ def create_token(user):
 def verify_token(tok):
     serializer = get_token_serializer()
     try:
-        data = serializer.loads(tok, max_age=86400 * 7)
-        if isinstance(data, dict) and 'username' in data:
-            return data
+        data = serializer.loads(tok, max_age=get_token_ttl())
+        if not isinstance(data, dict) or 'username' not in data:
+            return None
     except (BadSignature, SignatureExpired):
-        pass
+        return None
 
-    # Backward-compatible demo token: tok-<role> (to be removed in Phase 2.1)
-    if tok.startswith('tok-'):
-        r = tok[4:]
-        if r in ROLES:
-            conn = get_connection()
-            try:
-                u = get_user_by_username(conn, r)
-            finally:
-                conn.close()
-            if u:
-                return dict(user_id=u['user_id'], username=u['username'], role=u['role'], team=u['team'], full_name=u['full_name'])
-            return dict(user_id=f'USR-{r}', username=r, role=r, team='backend-dev-team' if r == 'owner' else None, full_name=r.capitalize())
+    jti = data.get('jti')
+    if jti:
+        session = get_session()
+        try:
+            if is_token_revoked(session, jti):
+                return None
+        finally:
+            session.close()
 
-    return None
+    return data

@@ -34,8 +34,10 @@ class TestIVMRPPlatform(unittest.TestCase):
             cls.database_url = cls.pg_container.get_connection_url(driver='psycopg')
 
         os.environ['DATABASE_URL'] = cls.database_url
+        os.environ['DEMO_MODE'] = '1'
         cls.flask_app = create_app({'TESTING': True, 'SKIP_DB_INIT': True})
         cls.client = cls.flask_app.test_client()
+        cls._tokens = {}
 
         init_db(cls.database_url, seed_if_empty=True)
         run_pipeline(cls.database_url)
@@ -47,7 +49,11 @@ class TestIVMRPPlatform(unittest.TestCase):
             cls.pg_container.stop()
 
     def _auth_header(self, role):
-        return {'Authorization': f'Bearer tok-{role}'}
+        if role not in self._tokens:
+            res = self.client.post('/api/login', json={'username': role, 'password': f'{role}123'})
+            assert res.status_code == 200, f'Login failed for {role}: {res.get_json()}'
+            self._tokens[role] = res.json['token']
+        return {'Authorization': f'Bearer {self._tokens[role]}'}
 
     def test_01_authentication_and_rbac(self):
         """Test login endpoint and role-based access controls."""
@@ -111,18 +117,26 @@ class TestIVMRPPlatform(unittest.TestCase):
 
     def test_05_non_destructive_pipeline_and_persistence(self):
         """CRITICAL: Verify that re-running pipeline does NOT wipe task statuses or exceptions!"""
-        res = self.client.patch('/api/tasks/TASK-0001',
+        # Pick a task and finding owned by backend-dev-team so owner can update it
+        all_tasks = self.client.get('/api/tasks', headers=self._auth_header('analyst')).json
+        owner_task = next(t for t in all_tasks if t['fix_team'] == 'backend-dev-team')
+        other_task = next(t for t in all_tasks if t['fix_team'] != 'backend-dev-team')
+        owner_tid = owner_task['task_id']
+        owner_fid = owner_task['finding_id']
+        other_tid = other_task['task_id']
+
+        res = self.client.patch(f'/api/tasks/{owner_tid}',
                                 json={'status': 'IN_PROGRESS'},
                                 headers=self._auth_header('owner'))
         self.assertEqual(res.status_code, 200)
 
-        res = self.client.patch('/api/tasks/TASK-0002/reassign',
+        res = self.client.patch(f'/api/tasks/{other_tid}/reassign',
                                 json={'team': 'platform-team'},
                                 headers=self._auth_header('manager'))
         self.assertEqual(res.status_code, 200)
 
         res = self.client.post('/api/exceptions',
-                               json={'finding_id': 'FND-000003', 'reason': 'Maintenance window required', 'days': 45},
+                               json={'finding_id': owner_fid, 'reason': 'Maintenance window required', 'days': 45},
                                headers=self._auth_header('owner'))
         self.assertEqual(res.status_code, 201)
         exc_id = res.json['exception_id']
@@ -137,12 +151,12 @@ class TestIVMRPPlatform(unittest.TestCase):
 
         res = self.client.get('/api/tasks', headers=self._auth_header('analyst'))
         tasks = {t['task_id']: t for t in res.json}
-        self.assertEqual(tasks['TASK-0001']['status'], 'IN_PROGRESS')
-        self.assertEqual(tasks['TASK-0002']['fix_team'], 'platform-team')
+        self.assertEqual(tasks[owner_tid]['status'], 'IN_PROGRESS')
+        self.assertEqual(tasks[other_tid]['fix_team'], 'platform-team')
 
         res = self.client.get('/api/findings', headers=self._auth_header('analyst'))
         findings = {f['finding_id']: f for f in res.json}
-        self.assertEqual(findings['FND-000003']['status'], 'EXCEPTION_APPROVED')
+        self.assertEqual(findings[owner_fid]['status'], 'EXCEPTION_APPROVED')
 
     def test_06_dynamic_scanner_upload(self):
         """Test uploading a new scan record via POST /api/sources/upload."""
@@ -410,6 +424,152 @@ class TestIVMRPPlatform(unittest.TestCase):
             self.assertEqual(before_users, after_users)
         finally:
             session.close()
+
+    def test_20_tok_role_rejected(self):
+        """Phase 2.1: Passwordless tok-<role> tokens must be rejected with 401."""
+        for fake in ('tok-admin', 'tok-analyst', 'tok-owner'):
+            res = self.client.get('/api/findings', headers={'Authorization': f'Bearer {fake}'})
+            self.assertEqual(res.status_code, 401)
+
+    def test_21_signup_hardening(self):
+        """Phase 2.2: Public signup rejects admin, forces analyst, and respects ALLOW_PUBLIC_SIGNUP."""
+        res_admin = self.client.post('/api/signup', json={
+            'username': 'evil_admin', 'password': 'Password123', 'role': 'admin'
+        })
+        self.assertEqual(res_admin.status_code, 403)
+
+        res_mgr = self.client.post('/api/signup', json={
+            'username': 'forced_analyst_1', 'password': 'Password123', 'role': 'manager'
+        })
+        self.assertEqual(res_mgr.status_code, 201)
+        self.assertEqual(res_mgr.json['role'], 'analyst')
+
+        old_allow = os.environ.get('ALLOW_PUBLIC_SIGNUP')
+        try:
+            os.environ['ALLOW_PUBLIC_SIGNUP'] = '0'
+            res_disabled = self.client.post('/api/signup', json={
+                'username': 'blocked_user', 'password': 'Password123'
+            })
+            self.assertEqual(res_disabled.status_code, 403)
+
+            # Authenticated admin can still create non-analyst roles
+            res_by_admin = self.client.post('/api/signup', json={
+                'username': 'admin_created_mgr', 'password': 'Password123', 'role': 'manager'
+            }, headers=self._auth_header('admin'))
+            self.assertEqual(res_by_admin.status_code, 201)
+            self.assertEqual(res_by_admin.json['role'], 'manager')
+        finally:
+            if old_allow is None:
+                os.environ.pop('ALLOW_PUBLIC_SIGNUP', None)
+            else:
+                os.environ['ALLOW_PUBLIC_SIGNUP'] = old_allow
+
+    def test_22_secret_key_required_without_demo_mode(self):
+        """Phase 2.3: Refuse to start if SECRET_KEY is unset and DEMO_MODE!=1."""
+        old_demo = os.environ.get('DEMO_MODE')
+        old_sec = os.environ.get('SECRET_KEY')
+        try:
+            os.environ['DEMO_MODE'] = '0'
+            os.environ.pop('SECRET_KEY', None)
+            with self.assertRaises(RuntimeError):
+                create_app({'TESTING': True, 'SKIP_DB_INIT': True})
+        finally:
+            if old_demo is None:
+                os.environ.pop('DEMO_MODE', None)
+            else:
+                os.environ['DEMO_MODE'] = old_demo
+            if old_sec is not None:
+                os.environ['SECRET_KEY'] = old_sec
+
+    def test_23_owner_team_scoping_enforced(self):
+        """Phase 2.4: Owner cannot read or mutate other teams' tasks, findings, or exceptions."""
+        owner_auth = self._auth_header('owner')
+        all_findings = self.client.get('/api/findings', headers=self._auth_header('analyst')).json
+        other_finding = next(f for f in all_findings if f['fix_team'] != 'backend-dev-team')
+        other_fid = other_finding['finding_id']
+
+        all_tasks = self.client.get('/api/tasks', headers=self._auth_header('analyst')).json
+        other_task = next(t for t in all_tasks if t['fix_team'] != 'backend-dev-team')
+        other_tid = other_task['task_id']
+
+        # ?team=frontend-team is ignored for owner
+        res_tasks = self.client.get('/api/tasks?team=frontend-team', headers=owner_auth)
+        self.assertEqual(res_tasks.status_code, 200)
+        for t in res_tasks.json:
+            self.assertEqual(t['fix_team'], 'backend-dev-team')
+
+        # Findings list scoped
+        res_f = self.client.get('/api/findings?fix_team=frontend-team', headers=owner_auth)
+        self.assertEqual(res_f.status_code, 200)
+        for f in res_f.json:
+            self.assertEqual(f['fix_team'], 'backend-dev-team')
+
+        # Detail, risk, exception request, task update on other team -> 403
+        self.assertEqual(self.client.get(f'/api/findings/{other_fid}/risk', headers=owner_auth).status_code, 403)
+        self.assertEqual(self.client.get(f'/api/findings/{other_fid}/detail', headers=owner_auth).status_code, 403)
+        self.assertEqual(self.client.post('/api/exceptions', json={'finding_id': other_fid, 'reason': 'x'}, headers=owner_auth).status_code, 403)
+        self.assertEqual(self.client.patch(f'/api/tasks/{other_tid}', json={'status': 'IN_PROGRESS'}, headers=owner_auth).status_code, 403)
+
+    def test_24_login_lockout_password_policy_and_token_revocation(self):
+        """Phase 2.5: Password policy, login rate-limiting lockout, and token revocation on logout."""
+        # Password policy
+        res_weak = self.client.post('/api/signup', json={'username': 'weak_user1', 'password': 'onlyletters'})
+        self.assertEqual(res_weak.status_code, 400)
+
+        # Create a user to test lockout + logout
+        res_u = self.client.post('/api/signup', json={'username': 'locktest_user', 'password': 'Password123'})
+        self.assertEqual(res_u.status_code, 201)
+        tok = res_u.json['token']
+
+        # Logout revokes token
+        self.assertEqual(self.client.get('/api/me', headers={'Authorization': f'Bearer {tok}'}).status_code, 200)
+        res_out = self.client.post('/api/logout', headers={'Authorization': f'Bearer {tok}'})
+        self.assertEqual(res_out.status_code, 200)
+        self.assertEqual(self.client.get('/api/me', headers={'Authorization': f'Bearer {tok}'}).status_code, 401)
+
+        # 5 failed login attempts trigger 429 lockout
+        for _ in range(5):
+            r_fail = self.client.post('/api/login', json={'username': 'locktest_user', 'password': 'WrongPassword1'})
+            self.assertEqual(r_fail.status_code, 401)
+        r_locked = self.client.post('/api/login', json={'username': 'locktest_user', 'password': 'Password123'})
+        self.assertEqual(r_locked.status_code, 429)
+
+    def test_25_reassign_audit_old_to_new_team_and_username_tracking(self):
+        """Phase 2.6 & 2.8: Reassign logs old -> new team; exceptions/audit store username not role."""
+        all_tasks = self.client.get('/api/tasks', headers=self._auth_header('manager')).json
+        target = next(t for t in all_tasks if t['fix_team'] != 'dba-team')
+        old_team = target['fix_team']
+        tid = target['task_id']
+
+        res = self.client.patch(f'/api/tasks/{tid}/reassign', json={'team': 'dba-team'}, headers=self._auth_header('manager'))
+        self.assertEqual(res.status_code, 200)
+
+        logs = self.client.get('/api/audit', headers=self._auth_header('admin')).json
+        reassign_log = next(l for l in logs if l['action'] == 'task_reassigned' and tid in l['detail'])
+        self.assertIn(f'{old_team} -> dba-team', reassign_log['detail'])
+        self.assertEqual(reassign_log['user'], 'manager')
+
+        # Create user with role analyst and verify exception stores their username
+        res_u = self.client.post('/api/signup', json={'username': 'alice_sec', 'password': 'Password123'})
+        alice_hdr = {'Authorization': f"Bearer {res_u.json['token']}"}
+        res_exc = self.client.post('/api/exceptions', json={'finding_id': target['finding_id'], 'reason': 'Test user'}, headers=alice_hdr)
+        self.assertEqual(res_exc.status_code, 201)
+        self.assertEqual(res_exc.json['requested_by'], 'alice_sec')
+
+    def test_26_kev_sync_source_and_degraded_status(self):
+        """Phase 2.7: KEV sync reports source=fallback and status=degraded when download fails."""
+        old_url = os.environ.get('CISA_KEV_URL')
+        try:
+            os.environ['CISA_KEV_URL'] = 'http://127.0.0.1:9/unreachable.json'
+            res = self.client.post('/api/feeds/sync', headers=self._auth_header('analyst'))
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.json['source'], 'fallback')
+            self.assertEqual(res.json['status'], 'degraded')
+        finally:
+            if old_url is None:
+                os.environ.pop('CISA_KEV_URL', None)
+            else:
+                os.environ['CISA_KEV_URL'] = old_url
 
 
 if __name__ == '__main__':
