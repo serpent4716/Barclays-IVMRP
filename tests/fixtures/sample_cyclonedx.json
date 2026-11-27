@@ -1,0 +1,14 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "metadata": { "component": { "name": "payment-api-prod" } },
+  "vulnerabilities": [
+    {
+      "id": "CVE-2023-44487",
+      "ratings": [{ "score": 7.5, "severity": "high" }],
+      "description": "HTTP/2 Rapid Reset",
+      "published": "2023-10-10T00:00:00Z",
+      "affects": [{ "ref": "payment-api-prod" }]
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "issues": [
+    {
+      "key": "AX1234",
+      "rule": "CVE-2021-44228",
+      "severity": "BLOCKER",
+      "component": "payment-api-prod:src/App.java",
+      "message": "Log4Shell dependency detected",
+      "creationDate": "2026-11-10T10:00:00+0000"
+    }
+  ]
+}

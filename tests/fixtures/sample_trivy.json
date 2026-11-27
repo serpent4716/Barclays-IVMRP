@@ -1,0 +1,21 @@
+{
+  "SchemaVersion": 2,
+  "ArtifactName": "payment-api-prod",
+  "Results": [
+    {
+      "Target": "payment-api-prod:latest (alpine 3.18)",
+      "Type": "alpine",
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2023-38545",
+          "PkgName": "curl",
+          "Severity": "CRITICAL",
+          "Title": "curl SOCKS5 heap buffer overflow",
+          "CVSS": { "nvd": { "V3Score": 9.8 } },
+          "CweIDs": ["CWE-122"],
+          "PublishedDate": "2023-10-11T00:00:00Z"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+IP,DNS,QID,Title,Severity,CVE ID,First Detected
+10.10.1.15,payment-api-prod,376157,Apache Log4j RCE,5,CVE-2021-44228,2026-11-08T12:00:00Z

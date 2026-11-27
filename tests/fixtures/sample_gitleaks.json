@@ -1,0 +1,12 @@
+[
+  {
+    "RuleID": "aws-access-key",
+    "Description": "AWS Access Key ID",
+    "File": "config/aws.yml",
+    "StartLine": 12,
+    "Commit": "abc1234",
+    "Repo": "payment-api-prod",
+    "Secret": "AKIAIOSFODNN7EXAMPLE",
+    "Date": "2026-11-10T08:00:00Z"
+  }
+]

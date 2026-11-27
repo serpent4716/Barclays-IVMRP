@@ -6,9 +6,9 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from werkzeug.security import generate_password_hash
 from .models import (
     AiPrompt, Asset, AssetRelationship, AuditLog, CategoryGuidance, Finding,
-    IntelEpss, IntelKev, IntelNvd, IntelWeight, LoginAttempt, PipelineRun,
-    RevokedToken, RiskException, SourceConfig, SourceRecord, Task,
-    TeamDescription, TeamRouting, TeamUrgency, User
+    ImportErrorRow, ImportJob, IntelEpss, IntelKev, IntelNvd, IntelWeight,
+    LoginAttempt, PipelineRun, RevokedToken, RiskException, SourceConfig,
+    SourceRecord, Task, TeamDescription, TeamRouting, TeamUrgency, User
 )
 
 
@@ -589,3 +589,181 @@ def reset_login_failures(session, username):
         row.locked_until = None
         row.updated_at = dt.datetime.now(dt.timezone.utc).isoformat()
         session.commit()
+
+
+def update_source_mapping(session, source_id, field_mapping):
+    cfg = session.get(SourceConfig, source_id)
+    if not cfg:
+        return None
+    cfg.field_mapping = json.dumps(field_mapping)
+    session.commit()
+    return dict(source_id=cfg.source_id, name=cfg.name, type=cfg.type, map=field_mapping)
+
+
+def upsert_intel_vulnerability(session, cve_id, title, cvss_score, cwe='CWE-Other', category='unknown', real_cve=True, pending_enrichment=False):
+    stmt = pg_insert(IntelNvd).values(
+        cve_id=cve_id,
+        title=title or cve_id,
+        cvss_score=float(cvss_score if cvss_score is not None else 5.0),
+        cwe=cwe or 'CWE-Other',
+        category=category or 'unknown',
+        real_cve=bool(real_cve),
+        pending_enrichment=bool(pending_enrichment),
+    ).on_conflict_do_update(
+        index_elements=['cve_id'],
+        set_=dict(
+            title=title or cve_id,
+            cvss_score=float(cvss_score if cvss_score is not None else 5.0),
+            cwe=cwe or 'CWE-Other',
+            category=category or 'unknown',
+            real_cve=bool(real_cve),
+            pending_enrichment=bool(pending_enrichment),
+        )
+    )
+    session.execute(stmt)
+    session.commit()
+
+
+def create_import_job(session, source_id, filename, detected_format, uploader, raw_content, field_mapping=None):
+    val = session.scalar(select(func.max(cast(func.substr(ImportJob.job_id, 5), Integer))))
+    m = val if val is not None else 0
+    job_id = f"IMP-{m + 1:04d}"
+    now_str = str(dt.datetime.now())[:19]
+    job = ImportJob(
+        job_id=job_id,
+        source_id=source_id,
+        filename=filename,
+        detected_format=detected_format,
+        uploader=uploader,
+        status='PENDING',
+        parsed_count=0,
+        new_count=0,
+        duplicate_count=0,
+        rejected_count=0,
+        duration_ms=0,
+        raw_content=raw_content,
+        field_mapping_json=json.dumps(field_mapping) if field_mapping else None,
+        created_at=now_str,
+    )
+    session.add(job)
+    session.commit()
+    return job_id
+
+
+def update_import_job(session, job_id, **fields):
+    job = session.get(ImportJob, job_id)
+    if job:
+        for k, v in fields.items():
+            setattr(job, k, v)
+        session.commit()
+
+
+def _job_dict(j, include_raw=False):
+    if not j:
+        return None
+    d = {
+        'job_id': j.job_id,
+        'source_id': j.source_id,
+        'filename': j.filename,
+        'detected_format': j.detected_format,
+        'uploader': j.uploader,
+        'status': j.status,
+        'parsed_count': j.parsed_count,
+        'new_count': j.new_count,
+        'duplicate_count': j.duplicate_count,
+        'rejected_count': j.rejected_count,
+        'duration_ms': j.duration_ms,
+        'field_mapping': json.loads(j.field_mapping_json) if j.field_mapping_json else None,
+        'error_message': j.error_message,
+        'created_at': j.created_at,
+        'completed_at': j.completed_at,
+    }
+    if include_raw:
+        d['raw_content'] = j.raw_content
+    return d
+
+
+def get_import_job(session, job_id, include_raw=False):
+    return _job_dict(session.get(ImportJob, job_id), include_raw=include_raw)
+
+
+def list_import_jobs(session):
+    rows = session.scalars(select(ImportJob).order_by(ImportJob.created_at.desc(), ImportJob.job_id.desc())).all()
+    return [_job_dict(j) for j in rows]
+
+
+def add_import_error(session, job_id, row_index, raw_row, reason):
+    now_str = str(dt.datetime.now())[:19]
+    session.add(ImportErrorRow(
+        job_id=job_id,
+        row_index=row_index,
+        raw_row_json=json.dumps(raw_row),
+        reason=reason,
+        resolved=False,
+        created_at=now_str,
+    ))
+    session.commit()
+
+
+def get_import_errors(session, job_id):
+    rows = session.scalars(
+        select(ImportErrorRow).where(ImportErrorRow.job_id == job_id).order_by(ImportErrorRow.row_index.asc())
+    ).all()
+    return [
+        {
+            'id': r.id,
+            'job_id': r.job_id,
+            'row_index': r.row_index,
+            'raw_row': json.loads(r.raw_row_json),
+            'reason': r.reason,
+            'resolved': r.resolved,
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
+def mark_import_error_resolved(session, error_id):
+    row = session.get(ImportErrorRow, error_id)
+    if row:
+        row.resolved = True
+        session.commit()
+
+
+def auto_verify_and_reopen_for_source(session, source_name, active_pairs, actor='system'):
+    """Marks open findings from source_name absent in active_pairs as VERIFIED, and reopens returned findings."""
+    now_str = str(dt.datetime.now())[:19]
+    findings = session.scalars(select(Finding)).all()
+    verified_ids = []
+    reopened_ids = []
+
+    for f in findings:
+        sources = json.loads(f.sources_json)
+        if source_name not in sources:
+            continue
+        pair = (f.cve_id, f.asset_id)
+        task = session.scalar(select(Task).where(Task.finding_id == f.finding_id))
+        if pair not in active_pairs:
+            if f.status in ('OPEN', 'ASSIGNED', 'IN_PROGRESS'):
+                f.status = 'VERIFIED'
+                f.updated_at = now_str
+                if task and task.status in ('OPEN', 'ASSIGNED', 'IN_PROGRESS'):
+                    task.status = 'VERIFIED'
+                    task.updated_at = now_str
+                verified_ids.append(f.finding_id)
+        else:
+            if f.status in ('VERIFIED', 'CLOSED'):
+                f.status = 'ASSIGNED'
+                f.updated_at = now_str
+                if task and task.status in ('VERIFIED', 'CLOSED'):
+                    task.status = 'ASSIGNED'
+                    task.closed_at = None
+                    task.updated_at = now_str
+                reopened_ids.append(f.finding_id)
+
+    if verified_ids:
+        log_audit(session, actor, 'auto_verified', f'{source_name}: verified {verified_ids}')
+    if reopened_ids:
+        log_audit(session, actor, 'reopened_on_rescan', f'{source_name}: reopened {reopened_ids}')
+    session.commit()
+    return verified_ids, reopened_ids

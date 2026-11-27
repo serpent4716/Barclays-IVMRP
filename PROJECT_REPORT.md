@@ -80,15 +80,15 @@ README.md
 
 Backend:
 
-- [ ] 3.1 Parser registry with one adapter interface: `detect(file)`, `parse(file) -> list of normalized records`. Adapters: generic JSON, generic CSV (user-defined column mapping), SARIF, SonarQube issues JSON, Trivy JSON, OWASP Dependency-Check JSON, Nessus `.nessus` XML, Qualys CSV, CycloneDX or SPDX SBOM JSON [stretch], Gitleaks or TruffleHog JSON (for Phase 4).
-- [ ] 3.2 `POST /api/v1/imports` accepts multipart file or raw body plus optional `source_id`. Returns an import job id. Parsing runs as a background job.
-- [ ] 3.3 Preview and dry run: parse, show first N records, detected format, mapped fields, and which rows would fail, before committing.
-- [ ] 3.4 Saved source configs with editable field mappings (replaces `sources_config` JSON). Mapping editor API.
-- [ ] 3.5 Import history table: file name, source, uploader, counts (parsed, new, duplicate, rejected), duration, status. Raw file stored for replay.
-- [ ] 3.6 Per-row error list with reason. Retry or re-import corrected rows. No record is lost silently.
-- [ ] 3.7 Unknown CVE handling: create a "pending enrichment" vulnerability entry instead of rejecting the row. Add `POST /api/v1/intel/vulnerabilities` (admin) and an enrichment step that fills CVSS, CWE and category from a local NVD snapshot file.
-- [ ] 3.8 Auto-verification: when an import for a source no longer contains a finding that was open, mark the task `VERIFIED` (configurable). If it returns, reopen it with a history entry.
-- [ ] 3.9 Tests with fixture files for every adapter (small synthetic samples in `tests/fixtures/`).
+- [x] 3.1 Parser registry with one adapter interface: `detect(file)`, `parse(file) -> list of normalized records`. Adapters: generic JSON, generic CSV (user-defined column mapping), SARIF, SonarQube issues JSON, Trivy JSON, OWASP Dependency-Check JSON, Nessus `.nessus` XML, Qualys CSV, CycloneDX or SPDX SBOM JSON [stretch], Gitleaks or TruffleHog JSON (for Phase 4).
+- [x] 3.2 `POST /api/v1/imports` accepts multipart file or raw body plus optional `source_id`. Returns an import job id. Parsing runs as a background job.
+- [x] 3.3 Preview and dry run: parse, show first N records, detected format, mapped fields, and which rows would fail, before committing.
+- [x] 3.4 Saved source configs with editable field mappings (replaces `sources_config` JSON). Mapping editor API.
+- [x] 3.5 Import history table: file name, source, uploader, counts (parsed, new, duplicate, rejected), duration, status. Raw file stored for replay.
+- [x] 3.6 Per-row error list with reason. Retry or re-import corrected rows. No record is lost silently.
+- [x] 3.7 Unknown CVE handling: create a "pending enrichment" vulnerability entry instead of rejecting the row. Add `POST /api/v1/intel/vulnerabilities` (admin) and an enrichment step that fills CVSS, CWE and category from a local NVD snapshot file.
+- [x] 3.8 Auto-verification: when an import for a source no longer contains a finding that was open, mark the task `VERIFIED` (configurable). If it returns, reopen it with a history entry.
+- [x] 3.9 Tests with fixture files for every adapter (small synthetic samples in `tests/fixtures/`).
 
 ## Phase 4: Secret-leak findings and masking [core]
 

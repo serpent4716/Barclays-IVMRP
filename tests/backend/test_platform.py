@@ -14,11 +14,12 @@ if BACKEND_DIR not in sys.path:
 from sqlalchemy import func, select, text  # noqa: E402
 from testcontainers.postgres import PostgresContainer  # noqa: E402
 from app import create_app  # noqa: E402
-from app.db.models import Asset, RiskException, SourceRecord, User  # noqa: E402
+from app.db.models import Asset, IntelNvd, RiskException, SourceRecord, User  # noqa: E402
 from app.db.seed.seed_db import seed_all  # noqa: E402
 from app.db.session import dispose_engines, get_session, init_db  # noqa: E402
 from app.db.repository import get_categories, get_prompts  # noqa: E402
 from app.ingest.pipeline import run_pipeline  # noqa: E402
+from app.ingest.registry import detect_and_parse  # noqa: E402
 
 
 class TestIVMRPPlatform(unittest.TestCase):
@@ -570,6 +571,188 @@ class TestIVMRPPlatform(unittest.TestCase):
                 os.environ.pop('CISA_KEV_URL', None)
             else:
                 os.environ['CISA_KEV_URL'] = old_url
+
+    def _wait_for_import(self, job_id, headers):
+        import time
+        for _ in range(50):
+            res = self.client.get(f'/api/v1/imports/{job_id}', headers=headers)
+            if res.status_code == 200 and res.json['status'] in ('COMPLETED', 'FAILED'):
+                return res.json
+            time.sleep(0.1)
+        self.fail(f'Import job {job_id} did not finish in time')
+
+    def test_27_all_scanner_adapters_with_fixtures(self):
+        """Phase 3.1, 3.3, 3.9: Test all 10 scanner adapters and preview endpoint with fixture files."""
+        fixtures_dir = os.path.join(ROOT_DIR, 'tests', 'fixtures')
+        cases = [
+            ('sample_sarif.json', 'sarif', None, 'CVE-2021-44228', 'payment-api-prod'),
+            ('sample_trivy.json', 'trivy', None, 'CVE-2023-38545', 'payment-api-prod'),
+            ('sample_owasp_dc.json', 'owasp_dc', None, 'CVE-2022-22965', 'payment-api-prod'),
+            ('sample_sonarqube.json', 'sonarqube', None, 'CVE-2021-44228', 'payment-api-prod'),
+            ('sample_nessus.nessus', 'nessus', None, 'CVE-2020-1472', 'auth-service'),
+            ('sample_qualys.csv', 'qualys_csv', None, 'CVE-2021-44228', 'payment-api-prod'),
+            ('sample_cyclonedx.json', 'cyclonedx', None, 'CVE-2023-44487', 'payment-api-prod'),
+            ('sample_gitleaks.json', 'gitleaks', None, 'SECRET-aws-access-key', 'payment-api-prod'),
+            ('sample_generic.json', 'generic_json', {'cve_id': 'vuln_id', 'host': 'target_host', 'first_seen': 'detected_on'}, 'CVE-2021-44228', 'payment-api-prod'),
+            ('sample_generic.csv', 'generic_csv', {'cve_id': 'vuln_col', 'host': 'host_col', 'first_seen': 'date_col'}, 'CVE-2022-22965', 'payment-api-prod'),
+        ]
+        analyst_auth = self._auth_header('analyst')
+        for fname, expected_fmt, mapping, exp_cve, exp_host in cases:
+            with open(os.path.join(fixtures_dir, fname), 'rb') as f:
+                content = f.read()
+            fmt, recs = detect_and_parse(fname, content, mapping=mapping)
+            self.assertEqual(fmt, expected_fmt, fname)
+            self.assertGreaterEqual(len(recs), 1, fname)
+            self.assertEqual(recs[0]['cve_id'], exp_cve, fname)
+            self.assertEqual(recs[0]['host'], exp_host, fname)
+
+        # Test dry-run preview endpoint with Trivy fixture
+        with open(os.path.join(fixtures_dir, 'sample_trivy.json'), 'r', encoding='utf-8') as f:
+            raw_trivy = f.read()
+        prev = self.client.post('/api/v1/imports/preview', json={
+            'filename': 'sample_trivy.json',
+            'raw_content': raw_trivy,
+        }, headers=analyst_auth)
+        self.assertEqual(prev.status_code, 200)
+        self.assertEqual(prev.json['detected_format'], 'trivy')
+        self.assertEqual(prev.json['valid_count'], 1)
+
+    def test_28_import_job_history_errors_retry_and_replay(self):
+        """Phase 3.2, 3.5, 3.6: Background import job, error rows, retry, and replay."""
+        analyst_auth = self._auth_header('analyst')
+        payload = [
+            {'cve_id': 'CVE-2021-44228', 'host': 'payment-api-prod', 'first_seen': '2026-11-11'},
+            {'cve_id': 'CVE-2021-44228', 'host': 'nonexistent-host-404', 'first_seen': '2026-11-11'},
+        ]
+        res = self.client.post('/api/v1/imports', json={
+            'filename': 'batch.json',
+            'source_id': 'SRC-BATCH',
+            'raw_content': payload,
+            'auto_verify': False,
+        }, headers=analyst_auth)
+        self.assertEqual(res.status_code, 202)
+        job_id = res.json['job_id']
+
+        job = self._wait_for_import(job_id, analyst_auth)
+        self.assertEqual(job['status'], 'COMPLETED')
+        self.assertEqual(job['parsed_count'], 2)
+        self.assertEqual(job['rejected_count'], 1)
+
+        # History list
+        hist = self.client.get('/api/v1/imports', headers=analyst_auth)
+        self.assertEqual(hist.status_code, 200)
+        self.assertTrue(any(j['job_id'] == job_id for j in hist.json))
+
+        # Errors & retry
+        errs = self.client.get(f'/api/v1/imports/{job_id}/errors', headers=analyst_auth)
+        self.assertEqual(errs.status_code, 200)
+        self.assertEqual(len(errs.json), 1)
+        self.assertIn('unmapped asset', errs.json[0]['reason'])
+
+        retry_res = self.client.post(f'/api/v1/imports/{job_id}/retry', json={
+            'rows': [{'cve_id': 'CVE-2021-44228', 'host': 'api-gateway', 'first_seen': '2026-11-11'}]
+        }, headers=analyst_auth)
+        self.assertEqual(retry_res.status_code, 202)
+        retry_job = self._wait_for_import(retry_res.json['job_id'], analyst_auth)
+        self.assertEqual(retry_job['rejected_count'], 0)
+
+        # Replay
+        replay_res = self.client.post(f'/api/v1/imports/{job_id}/replay', headers=analyst_auth)
+        self.assertEqual(replay_res.status_code, 202)
+        replay_job = self._wait_for_import(replay_res.json['job_id'], analyst_auth)
+        self.assertEqual(replay_job['status'], 'COMPLETED')
+
+    def test_29_source_mapping_editor_and_unknown_cve_enrichment(self):
+        """Phase 3.4 & 3.7: Mapping editor + pending_enrichment + admin intel enrichment."""
+        analyst_auth = self._auth_header('analyst')
+        admin_auth = self._auth_header('admin')
+
+        srcs = self.client.get('/api/v1/sources', headers=analyst_auth)
+        self.assertEqual(srcs.status_code, 200)
+        sid = srcs.json[0]['source_id']
+
+        upd = self.client.put(f'/api/v1/sources/{sid}/mapping', json={
+            'map': {'cve_id': 'cve_id', 'host': 'host', 'first_seen': 'first_seen'}
+        }, headers=analyst_auth)
+        self.assertEqual(upd.status_code, 200)
+
+        # Import an unknown CVE not in intel.json or nvd_snapshot.json
+        res = self.client.post('/api/v1/imports', json={
+            'filename': 'unknown_cve.json',
+            'source_id': 'SRC-UNKNOWN',
+            'raw_content': [{'cve_id': 'CVE-2099-99999', 'host': 'payment-api-prod'}],
+            'auto_verify': False,
+        }, headers=analyst_auth)
+        self.assertEqual(res.status_code, 202)
+        job = self._wait_for_import(res.json['job_id'], analyst_auth)
+        self.assertEqual(job['rejected_count'], 0)
+
+        session = get_session(self.database_url)
+        try:
+            row = session.get(IntelNvd, 'CVE-2099-99999')
+            self.assertIsNotNone(row)
+            self.assertTrue(row.pending_enrichment)
+        finally:
+            session.close()
+
+        # Enrich via admin endpoint
+        enr = self.client.post('/api/v1/intel/vulnerabilities', json={
+            'cve_id': 'CVE-2099-99999',
+            'title': 'Enriched Zero-Day',
+            'cvss_score': 9.1,
+            'cwe': 'CWE-78',
+            'category': 'os'
+        }, headers=admin_auth)
+        self.assertEqual(enr.status_code, 201)
+
+        session = get_session(self.database_url)
+        try:
+            row = session.get(IntelNvd, 'CVE-2099-99999')
+            self.assertFalse(row.pending_enrichment)
+            self.assertEqual(row.cvss_score, 9.1)
+        finally:
+            session.close()
+
+    def test_30_auto_verify_and_reopen_on_rescan(self):
+        """Phase 3.8: Missing finding on rescan is VERIFIED; returning finding is reopened."""
+        analyst_auth = self._auth_header('analyst')
+
+        # 1st scan for SRC-AUTOVERIFY introduces CVE-2023-44487 on web-server-01
+        r1 = self.client.post('/api/v1/imports', json={
+            'filename': 'scan1.json',
+            'source_id': 'SRC-AUTOVERIFY',
+            'raw_content': [{'cve_id': 'CVE-2023-44487', 'host': 'web-server-01'}],
+            'auto_verify': True,
+        }, headers=analyst_auth)
+        self._wait_for_import(r1.json['job_id'], analyst_auth)
+
+        f1 = next(f for f in self.client.get('/api/findings', headers=analyst_auth).json
+                  if f['cve_id'] == 'CVE-2023-44487' and f['asset_name'] == 'web-server-01')
+        self.assertEqual(f1['status'], 'ASSIGNED')
+
+        # 2nd scan for SRC-AUTOVERIFY no longer contains CVE-2023-44487 on web-server-01
+        r2 = self.client.post('/api/v1/imports', json={
+            'filename': 'scan2.json',
+            'source_id': 'SRC-AUTOVERIFY',
+            'raw_content': [{'cve_id': 'CVE-2023-38545', 'host': 'web-server-01'}],
+            'auto_verify': True,
+        }, headers=analyst_auth)
+        self._wait_for_import(r2.json['job_id'], analyst_auth)
+
+        f2 = self.client.get(f"/api/findings/{f1['finding_id']}/risk", headers=analyst_auth).json
+        self.assertEqual(f2['status'], 'VERIFIED')
+
+        # 3rd scan for SRC-AUTOVERIFY sees CVE-2023-44487 return -> reopened to ASSIGNED
+        r3 = self.client.post('/api/v1/imports', json={
+            'filename': 'scan3.json',
+            'source_id': 'SRC-AUTOVERIFY',
+            'raw_content': [{'cve_id': 'CVE-2023-44487', 'host': 'web-server-01'}],
+            'auto_verify': True,
+        }, headers=analyst_auth)
+        self._wait_for_import(r3.json['job_id'], analyst_auth)
+
+        f3 = self.client.get(f"/api/findings/{f1['finding_id']}/risk", headers=analyst_auth).json
+        self.assertEqual(f3['status'], 'ASSIGNED')
 
 
 if __name__ == '__main__':

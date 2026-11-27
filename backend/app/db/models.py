@@ -42,6 +42,7 @@ class IntelNvd(Base):
     cwe: Mapped[str | None] = mapped_column(String(64))
     category: Mapped[str | None] = mapped_column(String(64))
     real_cve: Mapped[bool] = mapped_column(Boolean, default=True)
+    pending_enrichment: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class IntelKev(Base):
@@ -243,3 +244,36 @@ class LoginAttempt(Base):
     failed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     locked_until: Mapped[str | None] = mapped_column(String(32))
     updated_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class ImportJob(Base):
+    __tablename__ = 'import_jobs'
+
+    job_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    source_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    detected_format: Mapped[str] = mapped_column(String(64), nullable=False)
+    uploader: Mapped[str] = mapped_column(String(128), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    parsed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    new_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    duplicate_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    rejected_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    raw_content: Mapped[str] = mapped_column(Text, nullable=False)
+    field_mapping_json: Mapped[str | None] = mapped_column(Text)
+    error_message: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    completed_at: Mapped[str | None] = mapped_column(String(32))
+
+
+class ImportErrorRow(Base):
+    __tablename__ = 'import_errors'
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    job_id: Mapped[str] = mapped_column(String(64), ForeignKey('import_jobs.job_id'), nullable=False)
+    row_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    raw_row_json: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    resolved: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
