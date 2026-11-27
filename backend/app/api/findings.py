@@ -87,10 +87,20 @@ def detail(fid):
         why.append(f"EPSS estimates a {round(f['epss'] * 100)}% chance of exploitation soon.")
     if ps:
         why.append('Attack path(s) through this asset: ' + '; '.join(ps) + '.')
+    sm = f.get('secret_metadata')
+    if sm:
+        loc = sm.get('location') or {}
+        why.append(
+            f"Secret exposure ({sm.get('secret_type', 'secret')}) detected by {sm.get('detector', 'scanner')} "
+            f"at {loc.get('repo', '')}/{loc.get('file', '')}:{loc.get('line', 0)} "
+            f"(validity: {sm.get('validity', 'unknown')}, exposure: {sm.get('exposure', 'private repo')}). "
+            f"Raw value is masked (****; value hidden by policy)."
+        )
     t = next((dict(t, overdue=is_overdue(t, {fid: f})) for t in tasks.values() if t['finding_id'] == fid), None)
     return jsonify(
         finding=_public(f),
         risk_factors=f['risk_factors'],
+        secret_metadata=sm,
         what=what,
         why=why,
         fix=fix,

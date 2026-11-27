@@ -13,6 +13,7 @@ from ..db.repository import (
 )
 from ..db.session import get_session
 from ..ingest.jobs import preview_import, start_import_job_async
+from ..ingest.masking import mask_raw_text_for_storage, sanitize_secret_record
 from ..ingest.pipeline import run_pipeline
 from ..ingest.registry import detect_and_parse
 
@@ -62,6 +63,11 @@ def upload_scans():
     try:
         ensure_source_config(conn, source_id, source_name, source_type)
         for r in records:
+            if isinstance(r, dict) and (
+                r.get('finding_type') == 'secret_exposure'
+                or any(k in r for k in ('Secret', 'secret', 'secret_value', 'Raw', 'raw'))
+            ):
+                r = sanitize_secret_record(r)
             add_source_record(conn, source_id, source_name, source_type, r)
     finally:
         conn.close()
@@ -125,9 +131,28 @@ def imports_create():
     if not content_bytes:
         return jsonify(error='empty payload'), 400
     try:
-        detected_format, _ = detect_and_parse(filename, content_bytes, mapping=mapping)
+        detected_format, parsed_records = detect_and_parse(filename, content_bytes, mapping=mapping)
     except ValueError as e:
         return jsonify(error=str(e)), 400
+
+    raw_text = content_bytes.decode('utf-8', errors='ignore')
+    if detected_format == 'gitleaks':
+        try:
+            raw_items = json.loads(raw_text)
+            if isinstance(raw_items, list):
+                sanitized_items = []
+                for idx, item in enumerate(raw_items):
+                    copy_item = dict(item) if isinstance(item, dict) else {}
+                    for sk in ('Secret', 'Raw', 'secret_value', 'password', 'token', 'api_key'):
+                        if sk in copy_item and copy_item[sk]:
+                            copy_item[sk] = '****'
+                    if idx < len(parsed_records) and parsed_records[idx].get('secret_fingerprint'):
+                        copy_item['secret_fingerprint'] = parsed_records[idx]['secret_fingerprint']
+                    sanitized_items.append(copy_item)
+                raw_text = json.dumps(sanitized_items)
+        except Exception:
+            raw_text = mask_raw_text_for_storage(raw_text)
+    raw_text = mask_raw_text_for_storage(raw_text)
 
     u = current_user()
     uploader = u['username'] if u else 'system'
@@ -139,7 +164,7 @@ def imports_create():
             filename=filename,
             detected_format=detected_format,
             uploader=uploader,
-            raw_content=content_bytes.decode('utf-8', errors='ignore'),
+            raw_content=raw_text,
             field_mapping=mapping,
         )
     finally:

@@ -1,4 +1,4 @@
-"""Deduplication helpers."""
+"""Deduplication helpers supporting both CVE and fingerprinted secret_exposure findings."""
 
 
 def deduplicate_records(sources, assets_idx, intel_nvd, normalize_fn):
@@ -16,7 +16,13 @@ def deduplicate_records(sources, assets_idx, intel_nvd, normalize_fn):
             if not aid or n['cve_id'] not in intel_nvd:
                 errors.append({'source': n['source'], 'record': r, 'error': 'unmapped asset or unknown vulnerability id'})
                 continue
-            k = (n['cve_id'], aid)
+
+            fp = r.get('secret_fingerprint')
+            if fp:
+                k = ('secret', fp, aid)
+            else:
+                k = (n['cve_id'], aid)
+
             if k in dedup:
                 if n['source'] not in dedup[k]['sources']:
                     dedup[k]['sources'].append(n['source'])
@@ -34,6 +40,9 @@ def deduplicate_records(sources, assets_idx, intel_nvd, normalize_fn):
                     first_seen=n['first_seen'],
                     sources=[n['source']],
                     status='OPEN',
+                    finding_type=r.get('finding_type', 'cve'),
+                    secret_fingerprint=fp,
+                    secret_metadata=r.get('secret_metadata'),
                 )
 
     return dedup, errors, raw_count, src_counts

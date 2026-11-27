@@ -206,7 +206,8 @@ Remaining Inefficiencies and Risks:
 - API key stays server-side, is never returned by any endpoint, and `.env` is git-ignored.
 - Passwords are securely hashed with salted cryptographic algorithms and verified via `check_password_hash`.
 - Session tokens are cryptographically signed with server secrets and time-limited.
-- The audit log is stored in the SQLite database permanently, surviving re-runs and restarts.
+- The audit log is stored in the PostgreSQL database permanently, surviving re-runs and restarts.
+- Secret-leak findings (`secret_exposure`) are masked at the ingestion boundary (`****` + salted SHA-256 fingerprint) and redacted by `backend/app/ai/redaction.py` before any database write, log entry, API response, or outbound AI prompt.
 
 ## 10. Delivery history
 | Round | Focus | Deliverables |
@@ -224,6 +225,7 @@ Remaining Inefficiencies and Risks:
 | Phase 1 | **PostgreSQL Migration & Multi-Worker Persistence** | **Replaced SQLite with PostgreSQL 16 + SQLAlchemy 2.0 ORM (`models.py`) + Alembic migrations (`0001_initial_schema`), added `postgres` service with `pgdata` volume & healthcheck to `docker-compose.yml`, idempotent seed script (`seed_db.py`), required DB indexes, `pg_dump`/`pg_restore` backup scripts (`deploy/backup_db.sh`, `deploy/restore_db.sh`), and `testcontainers` PostgreSQL test suite (19/19 passing)** |
 | Phase 2 | **Security Hardening & Bug Fixes** | **Removed passwordless `tok-<role>` tokens, hardened `/api/signup` (forces `analyst`, rejects public `admin`, `ALLOW_PUBLIC_SIGNUP`), enforced `SECRET_KEY` & non-demo passwords when `DEMO_MODE!=1`, enforced strict server-side `owner` team scoping across all endpoints, added login lockout (`429`), password policy, token `jti` revocation (`POST /api/logout`), fixed reassign audit `old -> new` & username attribution, and surfaced KEV sync `source` (`live`/`fallback`) + `degraded` status (26/26 tests passing)** |
 | Phase 3 | **Ingestion Framework & Scanner Adapters** | **Built parser registry (`registry.py`) with 10 adapters (`sarif`, `trivy`, `owasp_dc`, `sonarqube`, `nessus`, `qualys_csv`, `cyclonedx`, `gitleaks`, `generic_json`, `generic_csv`), background import jobs (`/api/v1/imports`), dry-run preview (`/api/v1/imports/preview`), import history/replay/error-retry, editable source mappings (`/api/v1/sources/<id>/mapping`), unknown CVE `pending_enrichment` + `nvd_snapshot.json` + `/api/v1/intel/vulnerabilities`, auto-verification & reopen on rescan, and 10 fixture files in `tests/fixtures/` (30/30 tests passing)** |
+| Phase 4 | **Secret-Leak Findings & Boundary Masking** | **Added `secret_exposure` findings (`0004_phase4_secrets` Alembic migration, `finding_type`, `secret_fingerprint`, `secret_metadata_json`), boundary masking & salted SHA-256 fingerprinting (`backend/app/ingest/masking.py`), fingerprint deduplication (`dedup.py`, `jobs.py`), secret-exposure risk scoring (`_score_secret_exposure()`), regex redaction filter (`backend/app/ai/redaction.py`) applied to AI prompts, `audit_event`, and `log_audit`, UI `"value hidden by policy"` masked drawer card + rotate/revoke/purge guidance (`categories.json`, `static/app.js`), and zero-leakage/scoring tests (32/32 tests passing)** |
 
 ## 11. What is still pending
 Live Gemini check with a real key; automated live NVD/EPSS scheduled cron feeds; graph database (Neo4j) for billion-edge traversal; notifications (Slack/email); CI/CD pipeline. The full table of what to add and which technology to use is in section 11 of `PROJECT_REPORT.md`.

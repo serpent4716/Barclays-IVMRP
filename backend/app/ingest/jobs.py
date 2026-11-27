@@ -11,6 +11,7 @@ from ..db.repository import (
     get_sources, log_audit, update_import_job, upsert_intel_vulnerability
 )
 from ..db.session import get_session
+from .masking import mask_raw_text_for_storage, sanitize_secret_record
 from .pipeline import run_pipeline
 from .registry import detect_and_parse
 
@@ -131,7 +132,7 @@ def execute_import_job(job_id: str, database_url: str | None = None, auto_verify
         assets = get_assets(session)
         intel = get_intel(session)
         existing_findings = get_findings(session)
-        existing_pairs = {(f['cve_id'], f['asset_id']) for f in existing_findings.values()}
+        existing_pairs = {(f.get('secret_fingerprint') or f['cve_id'], f['asset_id']) for f in existing_findings.values()}
         idx = _build_asset_index(assets)
         snapshot = load_nvd_snapshot()
 
@@ -143,22 +144,26 @@ def execute_import_job(job_id: str, database_url: str | None = None, auto_verify
         seen_in_job = set()
 
         for i, rec in enumerate(records):
+            if rec.get('finding_type') == 'secret_exposure' or rec.get('secret_value'):
+                rec = sanitize_secret_record(rec)
             cve_id = rec.get('cve_id')
             host = rec.get('host')
             if not cve_id or not host:
-                add_import_error(session, job_id, i, rec, 'missing cve_id or host')
+                safe_rec = json.loads(mask_raw_text_for_storage(json.dumps(rec)))
+                add_import_error(session, job_id, i, safe_rec, 'missing cve_id or host')
                 rejected_count += 1
                 continue
 
             aid = idx.get(str(host).lower())
             if not aid:
-                add_import_error(session, job_id, i, rec, f'unmapped asset: {host}')
+                safe_rec = json.loads(mask_raw_text_for_storage(json.dumps(rec)))
+                add_import_error(session, job_id, i, safe_rec, f'unmapped asset: {host}')
                 rejected_count += 1
                 continue
 
             _enrich_or_create_pending_cve(session, rec, intel['nvd'], snapshot)
-            pair = (cve_id, aid)
-            active_pairs.add(pair)
+            pair = (rec.get('secret_fingerprint') or cve_id, aid)
+            active_pairs.add((cve_id, aid))
 
             if pair in existing_pairs or pair in seen_in_job:
                 duplicate_count += 1
@@ -166,11 +171,17 @@ def execute_import_job(job_id: str, database_url: str | None = None, auto_verify
                 new_count += 1
             seen_in_job.add(pair)
 
-            add_source_record(session, source_id, source_name, source_type, {
+            payload = {
                 'cve_id': cve_id,
                 'host': host,
                 'first_seen': rec.get('first_seen') or str(dt.date.today()),
-            })
+            }
+            if rec.get('finding_type') == 'secret_exposure':
+                for k in ('finding_type', 'secret_fingerprint', 'secret_metadata', 'title', 'cwe', 'category', 'cvss_score'):
+                    if rec.get(k) is not None:
+                        payload[k] = rec[k]
+                payload['secret_value'] = '****'
+            add_source_record(session, source_id, source_name, source_type, payload)
 
         session.close()
         session = None

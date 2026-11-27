@@ -4,6 +4,7 @@ import json
 from sqlalchemy import cast, func, Integer, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from werkzeug.security import generate_password_hash
+from ..ai.redaction import redact_secrets
 from .models import (
     AiPrompt, Asset, AssetRelationship, AuditLog, CategoryGuidance, Finding,
     ImportErrorRow, ImportJob, IntelEpss, IntelKev, IntelNvd, IntelWeight,
@@ -177,6 +178,9 @@ def get_findings(session):
             'risk_factors_json': r.risk_factors_json,
             'sources': json.loads(r.sources_json),
             'risk_factors': json.loads(r.risk_factors_json),
+            'finding_type': getattr(r, 'finding_type', None) or 'vulnerability',
+            'secret_fingerprint': getattr(r, 'secret_fingerprint', None),
+            'secret_metadata': json.loads(r.secret_metadata_json) if getattr(r, 'secret_metadata_json', None) else None,
             'created_at': r.created_at,
             'updated_at': r.updated_at,
         }
@@ -228,7 +232,8 @@ def get_audit_log(session):
 
 def log_audit(session, user, action, detail):
     now_str = str(dt.datetime.now())[:19]
-    session.add(AuditLog(ts=now_str, user=user or 'system', action=action, detail=detail))
+    safe_detail = redact_secrets(str(detail)) if detail is not None else ''
+    session.add(AuditLog(ts=now_str, user=user or 'system', action=action, detail=safe_detail))
     session.commit()
 
 
@@ -278,6 +283,9 @@ def upsert_canonical_finding_and_task(session, f, t_default):
         epss=float(f['epss']),
         sources_json=json.dumps(f['sources']),
         risk_factors_json=json.dumps(f['risk_factors']),
+        finding_type=f.get('finding_type') or 'vulnerability',
+        secret_fingerprint=f.get('secret_fingerprint'),
+        secret_metadata_json=json.dumps(f['secret_metadata']) if f.get('secret_metadata') else None,
         created_at=now_str,
         updated_at=now_str,
     ).on_conflict_do_update(
@@ -293,6 +301,9 @@ def upsert_canonical_finding_and_task(session, f, t_default):
             epss=float(f['epss']),
             sources_json=json.dumps(f['sources']),
             risk_factors_json=json.dumps(f['risk_factors']),
+            finding_type=f.get('finding_type') or 'vulnerability',
+            secret_fingerprint=f.get('secret_fingerprint'),
+            secret_metadata_json=json.dumps(f['secret_metadata']) if f.get('secret_metadata') else None,
             updated_at=now_str,
         )
     )
@@ -378,10 +389,15 @@ def decide_exception(session, exception_id, decision, decided_by, expires_at=Non
     session.commit()
 
 
-def get_or_create_finding_id(session, cve_id, asset_id):
-    row = session.scalar(
-        select(Finding).where(Finding.cve_id == cve_id, Finding.asset_id == asset_id)
-    )
+def get_or_create_finding_id(session, cve_id, asset_id, secret_fingerprint=None):
+    if secret_fingerprint:
+        row = session.scalar(
+            select(Finding).where(Finding.secret_fingerprint == secret_fingerprint, Finding.asset_id == asset_id)
+        )
+    else:
+        row = session.scalar(
+            select(Finding).where(Finding.cve_id == cve_id, Finding.asset_id == asset_id)
+        )
     if row:
         return row.finding_id
     val = session.scalar(

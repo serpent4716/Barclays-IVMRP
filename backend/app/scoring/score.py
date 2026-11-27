@@ -1,4 +1,4 @@
-"""Deterministic 0-100 risk scoring engine."""
+"""Deterministic 0-100 risk scoring engine for CVEs and secret_exposure findings."""
 from ..core.config import CRIT_MAP
 from .factors import format_factors
 
@@ -13,12 +13,39 @@ def risk_level(score_val):
     return 'LOW'
 
 
+def _score_secret_exposure(f, a, w, on_path):
+    meta = f.get('secret_metadata') or {}
+    validity = meta.get('validity', 'unknown')
+    exposure = meta.get('exposure', 'private repo')
+    secret_type = meta.get('secret_type', 'API key')
+
+    val_pts = {'active': 25.0, 'unknown': 15.0, 'revoked': 0.0}.get(validity, 15.0)
+    exp_pts = {'public repo': 25.0, 'artifact': 15.0, 'private repo': 10.0}.get(exposure, 10.0)
+    type_pts = {'private key': 20.0, 'API key': 15.0, 'token': 15.0, 'password': 15.0}.get(secret_type, 15.0)
+
+    fx = [
+        ('Secret Validity', validity.upper(), val_pts, 25.0),
+        ('Secret Exposure', exposure.upper(), exp_pts, 25.0),
+        ('Secret Type', secret_type.upper(), type_pts, 20.0),
+        ('Internet Exposure', a['internet_exposed'], w['internet'] * a['internet_exposed'], w['internet']),
+        ('Asset Criticality', a['criticality'].upper(), CRIT_MAP[a['criticality']] / 10 * w['criticality'], w['criticality']),
+        ('Sensitive / Crown Jewel', bool(a['sensitive_data'] or a['crown_jewel']), w['sensitive'] if (a['sensitive_data'] or a['crown_jewel']) else 0.0, w['sensitive']),
+        ('Attack Path Influence', on_path, w['attack_path'] * on_path, w['attack_path']),
+    ]
+    sc = min(100, round(sum(x[2] for x in fx)))
+    return sc, False, 0.0, format_factors(fx)
+
+
 def score_finding(f, assets, intel, attack_paths):
     a = assets[f['asset_id']]
     w = intel['weights']
+    on_path = any(f['asset_id'] in p for p in attack_paths)
+
+    if f.get('finding_type') == 'secret_exposure':
+        return _score_secret_exposure(f, a, w, on_path)
+
     kev = f['cve_id'] in intel['kev']
     ep = intel['epss'].get(f['cve_id'], 0)
-    on_path = any(f['asset_id'] in p for p in attack_paths)
     fx = [
         ('CVSS', f['cvss_score'], f['cvss_score'] / 10 * w['cvss'], w['cvss']),
         ('Known Exploited (KEV)', kev, w['kev'] * kev, w['kev']),

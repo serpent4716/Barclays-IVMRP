@@ -42,5 +42,9 @@
   "identity": {
     "what": "A weakness in how people or systems sign in. Attackers who exploit it can impersonate powerful accounts.",
     "fix": "Enforce MFA on privileged accounts / apply the identity patch, then review recent sign-ins."
+  },
+  "secret_exposure": {
+    "what": "A hardcoded credential, API key, token, or private key was detected in source code, config, or build artifacts.",
+    "fix": "1. Rotate and revoke the exposed credential immediately. 2. Remove it from code and move it to a secrets manager. 3. Purge the secret from Git history (e.g., git filter-repo) and verify no unauthorized use in access logs."
   }
 }

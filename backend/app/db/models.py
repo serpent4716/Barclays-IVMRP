@@ -127,6 +127,7 @@ class Finding(Base):
     __table_args__ = (
         Index('ix_findings_cve_asset', 'cve_id', 'asset_id'),
         Index('ix_findings_status', 'status'),
+        Index('ix_findings_secret_fp', 'secret_fingerprint'),
     )
 
     finding_id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -152,6 +153,9 @@ class Finding(Base):
     epss: Mapped[float] = mapped_column(Float, default=0.0)
     sources_json: Mapped[str] = mapped_column(Text, nullable=False)
     risk_factors_json: Mapped[str] = mapped_column(Text, nullable=False)
+    finding_type: Mapped[str] = mapped_column(String(32), default='cve', nullable=False)
+    secret_fingerprint: Mapped[str | None] = mapped_column(String(128))
+    secret_metadata_json: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[str] = mapped_column(String(32), nullable=False)
     updated_at: Mapped[str] = mapped_column(String(32), nullable=False)
 

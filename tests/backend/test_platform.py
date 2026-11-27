@@ -754,6 +754,200 @@ class TestIVMRPPlatform(unittest.TestCase):
         f3 = self.client.get(f"/api/findings/{f1['finding_id']}/risk", headers=analyst_auth).json
         self.assertEqual(f3['status'], 'ASSIGNED')
 
+    def test_31_secret_ingestion_masking_and_zero_leakage(self):
+        """Phase 4.1-4.6: Raw secret is masked at boundary and never appears in DB, API, logs, or AI payloads."""
+        from unittest.mock import patch
+        from backend.app.db.session import get_session
+        from backend.app.db.models import AuditLog, Finding, ImportErrorRow, ImportJob, SourceRecord
+        from backend.app.ai.providers import ollama_query
+        from backend.app.core.logging import audit_event
+
+        analyst_auth = self._auth_header('analyst')
+        raw_secret = 'AKIASYNTHTESTKEY1234'
+
+        gitleaks_payload = [
+            {
+                'RuleID': 'aws-access-key',
+                'Description': 'Synthetic AWS Access Key in repo',
+                'File': 'config/prod.env',
+                'StartLine': 14,
+                'Commit': 'deadbeef1234',
+                'Repo': 'payment-api-prod',
+                'Secret': raw_secret,
+                'Validity': 'active',
+                'Exposure': 'public repo',
+                'Date': '2026-11-20',
+            }
+        ]
+
+        r = self.client.post('/api/v1/imports', json={
+            'filename': 'gitleaks.json',
+            'source_id': 'SRC-GITLEAKS-TEST',
+            'raw_content': gitleaks_payload,
+            'auto_verify': False,
+        }, headers=analyst_auth)
+        self.assertEqual(r.status_code, 202, r.get_json())
+        job_id = r.json['job_id']
+        job_data = self._wait_for_import(job_id, analyst_auth)
+        self.assertEqual(job_data['status'], 'COMPLETED')
+
+        # Also exercise audit_event and log_audit with raw secret
+        audit_event('secret_test', f'Saw {raw_secret} during scan')
+        s_tmp = get_session()
+        try:
+            from backend.app.db.repository import log_audit
+            log_audit(s_tmp, 'analyst', 'secret_test', f'DB log {raw_secret}')
+        finally:
+            s_tmp.close()
+
+        # 1. Assert raw secret is absent from all relevant DB tables
+        session = get_session()
+        try:
+            for j in session.query(ImportJob).all():
+                self.assertNotIn(raw_secret, j.raw_content or '')
+            for e in session.query(ImportErrorRow).all():
+                self.assertNotIn(raw_secret, e.raw_row_json or '')
+            for sr in session.query(SourceRecord).all():
+                self.assertNotIn(raw_secret, sr.payload or '')
+            secret_findings = session.query(Finding).filter(Finding.finding_type == 'secret_exposure').all()
+            self.assertGreaterEqual(len(secret_findings), 1)
+            for f in secret_findings:
+                self.assertTrue(f.secret_fingerprint.startswith('sha256:'))
+                self.assertIn('value hidden by policy', f.secret_metadata_json or '')
+                self.assertNotIn(raw_secret, f.secret_metadata_json or '')
+                self.assertNotIn(raw_secret, f.title or '')
+            for a in session.query(AuditLog).all():
+                self.assertNotIn(raw_secret, a.detail or '')
+        finally:
+            session.close()
+
+        # 2. Assert raw secret is absent from all API responses and masked metadata is present
+        findings_res = self.client.get('/api/findings', headers=analyst_auth)
+        self.assertNotIn(raw_secret, findings_res.get_data(as_text=True))
+        sec_f = next(f for f in findings_res.json if f.get('finding_type') == 'secret_exposure')
+        fid = sec_f['finding_id']
+
+        for url in (f'/api/findings/{fid}/detail', f'/api/findings/{fid}/risk', f'/api/v1/imports/{job_id}'):
+            resp = self.client.get(url, headers=analyst_auth)
+            self.assertEqual(resp.status_code, 200)
+            self.assertNotIn(raw_secret, resp.get_data(as_text=True))
+
+        detail_json = self.client.get(f'/api/findings/{fid}/detail', headers=analyst_auth).json
+        self.assertIsNotNone(detail_json.get('secret_metadata'))
+        self.assertEqual(detail_json['secret_metadata']['masked_value'], '****')
+        self.assertEqual(detail_json['secret_metadata']['policy_label'], 'value hidden by policy')
+        self.assertEqual(detail_json['secret_metadata']['exposure'], 'public repo')
+
+        # 3. Assert AI provider redacts raw secret before sending HTTP body
+        captured_bodies = []
+
+        class _FakeResp:
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self):
+                return json.dumps({'response': 'Rotate key immediately'}).encode('utf-8')
+
+        def _fake_urlopen(req, timeout=20):
+            captured_bodies.append(req.data.decode('utf-8'))
+            return _FakeResp()
+
+        with patch('backend.app.ai.providers.ollama_available', return_value=(True, 'llama3.2')), \
+             patch('urllib.request.urlopen', side_effect=_fake_urlopen):
+            ollama_query(f'Explain risk of {raw_secret}', 'System prompt')
+
+        self.assertEqual(len(captured_bodies), 1)
+        self.assertNotIn(raw_secret, captured_bodies[0])
+        self.assertIn('[REDACTED_SECRET]', captured_bodies[0])
+
+    def test_32_secret_scoring_and_dedup_by_fingerprint(self):
+        """Phase 4.3 & 4.6: Secret scoring keeps full importance unchanged by masking; dedup merges by fingerprint."""
+        from backend.app.ingest.masking import sanitize_secret_record
+        from backend.app.scoring.score import score_finding
+
+        asset = {
+            'asset_id': 'AST-001',
+            'name': 'payment-api-prod',
+            'criticality': 'critical',
+            'internet_exposed': True,
+            'customer_facing': True,
+            'crown_jewel': True,
+            'sensitive_data': True,
+            'regulatory_relevance': True,
+        }
+        weights = {'cvss': 0.25, 'kev': 0.25, 'epss': 0.15, 'criticality': 0.20, 'exposure': 0.15}
+
+        masked_public_active = sanitize_secret_record({
+            'cve_id': 'SECRET-TEST-1',
+            'host': 'payment-api-prod',
+            'secret_type': 'private-key',
+            'file': 'keys/id_rsa',
+            'line': 1,
+            'commit': 'abc111',
+            'validity': 'active',
+            'exposure': 'public repo',
+            'secret_value': '-----BEGIN PRIVATE KEY-----FAKE-----END PRIVATE KEY-----',
+        })
+        # Also simulate an unmasked-metadata copy with identical attributes
+        unmasked_equiv = dict(masked_public_active, secret_value='-----BEGIN PRIVATE KEY-----FAKE-----END PRIVATE KEY-----')
+
+        intel_stub = {'weights': {'internet': 10.0, 'criticality': 15.0, 'sensitive': 5.0, 'attack_path': 10.0}}
+        assets_map = {asset['asset_id']: asset}
+        f_masked = dict(masked_public_active, asset_id='AST-001', cvss_score=8.5, kev=False, epss=0.0)
+        f_unmasked = dict(unmasked_equiv, asset_id='AST-001', cvss_score=8.5, kev=False, epss=0.0)
+        s_masked, u_masked, _, _ = score_finding(f_masked, assets_map, intel_stub, [])
+        s_unmasked, u_unmasked, _, _ = score_finding(f_unmasked, assets_map, intel_stub, [])
+        self.assertEqual(s_masked, s_unmasked)
+        self.assertEqual(u_masked, u_unmasked)
+
+        # Public/active/private-key scores strictly higher than private/revoked/API-key
+        masked_private_revoked = sanitize_secret_record({
+            'cve_id': 'SECRET-TEST-2',
+            'host': 'payment-api-prod',
+            'secret_type': 'aws-key',
+            'file': '.env',
+            'line': 2,
+            'commit': 'abc222',
+            'validity': 'revoked',
+            'exposure': 'private repo',
+            'secret_value': 'AKIASYNTHTESTKEY5678',
+        })
+        s_low, _, _, _ = score_finding(dict(masked_private_revoked, asset_id='AST-001', cvss_score=8.5, kev=False, epss=0.0), assets_map, intel_stub, [])
+        self.assertGreater(s_masked, s_low)
+
+        # Duplicate secret ingestion deduplicates by fingerprint
+        analyst_auth = self._auth_header('analyst')
+        dup_payload = [
+            {
+                'RuleID': 'github-pat',
+                'File': 'scripts/deploy.sh',
+                'StartLine': 9,
+                'Commit': 'cafebabe999',
+                'Repo': 'api-gateway',
+                'Secret': 'ghp_SyntheticDupToken1234567890abcd',
+                'Validity': 'active',
+                'Exposure': 'private repo',
+            }
+        ]
+        r1 = self.client.post('/api/v1/imports', json={
+            'filename': 'gitleaks-dup-1.json',
+            'source_id': 'SRC-GITLEAKS-DUP',
+            'raw_content': dup_payload,
+            'auto_verify': False,
+        }, headers=analyst_auth)
+        self._wait_for_import(r1.json['job_id'], analyst_auth)
+
+        r2 = self.client.post('/api/v1/imports', json={
+            'filename': 'gitleaks-dup-2.json',
+            'source_id': 'SRC-GITLEAKS-DUP',
+            'raw_content': dup_payload,
+            'auto_verify': False,
+        }, headers=analyst_auth)
+        job2 = self._wait_for_import(r2.json['job_id'], analyst_auth)
+        self.assertEqual(job2['duplicate_count'], 1)
+        self.assertEqual(job2['new_count'], 0)
+
 
 if __name__ == '__main__':
     unittest.main()

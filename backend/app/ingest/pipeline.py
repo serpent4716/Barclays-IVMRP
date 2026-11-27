@@ -36,7 +36,7 @@ def run_pipeline(database_url=None, actor=None):
 
         for _, f in dedup.items():
             a = assets[f['asset_id']]
-            fid = get_or_create_finding_id(session, f['cve_id'], f['asset_id'])
+            fid = get_or_create_finding_id(session, f['cve_id'], f['asset_id'], f.get('secret_fingerprint'))
             f['finding_id'] = fid
             f['asset_name'] = a['name']
             f['business_unit'] = a['business_unit']

@@ -3,6 +3,7 @@ import json
 import os
 import urllib.request
 from ..core.config import DEFAULT_PROMPTS, get_gemini_key, get_gemini_model
+from .redaction import redact_secrets
 
 
 def ollama_host():
@@ -31,11 +32,12 @@ def gemini_query(prompt, system_prompt=None):
     k = get_gemini_key()
     if not k:
         return None, 'GEMINI_API_KEY not set'
-    sys_text = system_prompt or DEFAULT_PROMPTS['system']
+    sys_text = redact_secrets(system_prompt or DEFAULT_PROMPTS['system'])
+    safe_prompt = redact_secrets(prompt)
     url = f'https://generativelanguage.googleapis.com/v1beta/models/{get_gemini_model()}:generateContent'
     body = json.dumps({
         'system_instruction': {'parts': [{'text': sys_text}]},
-        'contents': [{'role': 'user', 'parts': [{'text': prompt}]}],
+        'contents': [{'role': 'user', 'parts': [{'text': safe_prompt}]}],
         'generationConfig': {'temperature': 0.2, 'maxOutputTokens': 2048},
     }).encode()
     try:
@@ -50,12 +52,13 @@ def ollama_query(prompt, system_prompt=None):
     ok, model_or_err = ollama_available()
     if not ok:
         return None, f'Ollama not available ({model_or_err})', None
-    sys_text = system_prompt or DEFAULT_PROMPTS['system']
+    sys_text = redact_secrets(system_prompt or DEFAULT_PROMPTS['system'])
+    safe_prompt = redact_secrets(prompt)
     url = f'{ollama_host()}/api/generate'
     payload = {
         'model': model_or_err,
         'system': sys_text,
-        'prompt': prompt,
+        'prompt': safe_prompt,
         'stream': False,
         'options': {'temperature': 0.2, 'num_predict': 512},
     }

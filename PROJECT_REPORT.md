@@ -92,12 +92,12 @@ Backend:
 
 ## Phase 4: Secret-leak findings and masking [core]
 
-- [ ] 4.1 Add finding type `secret_exposure` with fields: secret type (API key, password, token, private key), location (repo, file, line, commit), detector, fingerprint (salted hash), validity (unknown, active, revoked), exposure (private repo, public repo, artifact).
-- [ ] 4.2 Mask at the ingestion boundary. The raw secret value is never written to the database, logs, audit entries, API responses or AI prompts. Keep only the type, location, fingerprint and optionally a fixed-length mask (for example `****`). Use the fingerprint for deduplication.
-- [ ] 4.3 Scoring keeps full importance: add factors for validity, exposure (public repo raises it), secret type, and whether the asset is internet-facing or a crown jewel. A masked secret must rank the same as an unmasked one would.
-- [ ] 4.4 Redaction filter in `ai/redaction.py` applied to every prompt as a last line of defence (regex patterns for common key formats, private-key blocks, high-entropy strings). Also redact in logs.
-- [ ] 4.5 UI shows masked values with a clear "value hidden by policy" label and the remediation steps (rotate, revoke, purge history).
-- [ ] 4.6 Tests: ingest a synthetic fake key, then assert the raw value appears in no table, no API response, no log line, and no AI request body. Assert score is unchanged by masking.
+- [x] 4.1 Add finding type `secret_exposure` with fields: secret type (API key, password, token, private key), location (repo, file, line, commit), detector, fingerprint (salted hash), validity (unknown, active, revoked), exposure (private repo, public repo, artifact).
+- [x] 4.2 Mask at the ingestion boundary. The raw secret value is never written to the database, logs, audit entries, API responses or AI prompts. Keep only the type, location, fingerprint and optionally a fixed-length mask (for example `****`). Use the fingerprint for deduplication.
+- [x] 4.3 Scoring keeps full importance: add factors for validity, exposure (public repo raises it), secret type, and whether the asset is internet-facing or a crown jewel. A masked secret must rank the same as an unmasked one would.
+- [x] 4.4 Redaction filter in `ai/redaction.py` applied to every prompt as a last line of defence (regex patterns for common key formats, private-key blocks, high-entropy strings). Also redact in logs.
+- [x] 4.5 UI shows masked values with a clear "value hidden by policy" label and the remediation steps (rotate, revoke, purge history).
+- [x] 4.6 Tests: ingest a synthetic fake key, then assert the raw value appears in no table, no API response, no log line, and no AI request body. Assert score is unchanged by masking.
 
 ## Phase 5: Real attack path engine [core]
 
