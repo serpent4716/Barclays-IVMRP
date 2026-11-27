@@ -1,10 +1,11 @@
 """Flask application factory for Intelligent Vulnerability Management Platform."""
-import os
 from flask import Flask
+from sqlalchemy import func, select
 from .api import register_blueprints
 from .core.config import STATIC_DIR
 from .core.errors import register_error_handlers
-from .db.session import get_connection, init_db
+from .db.models import Finding
+from .db.session import get_session, init_db
 from .ingest.pipeline import run_pipeline
 
 
@@ -22,16 +23,12 @@ def create_app(test_config=None):
 
     if not app.config.get('SKIP_DB_INIT'):
         init_db()
-        conn = get_connection()
+        session = get_session()
         try:
-            cur = conn.cursor()
-            cur.execute("SELECT COUNT(*) FROM findings")
-            if cur.fetchone()[0] == 0:
-                conn.close()
-                run_pipeline()
-                conn = None
+            findings_cnt = session.scalar(select(func.count()).select_from(Finding))
         finally:
-            if conn is not None:
-                conn.close()
+            session.close()
+        if findings_cnt == 0:
+            run_pipeline()
 
     return app

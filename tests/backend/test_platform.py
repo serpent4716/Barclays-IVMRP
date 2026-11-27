@@ -4,7 +4,6 @@ attack path BFS, RBAC access control, dynamic scanner uploads, and Gemini/Ollama
 """
 import os
 import sys
-import tempfile
 import unittest
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -12,8 +11,12 @@ BACKEND_DIR = os.path.join(ROOT_DIR, 'backend')
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
+from sqlalchemy import func, select, text  # noqa: E402
+from testcontainers.postgres import PostgresContainer  # noqa: E402
 from app import create_app  # noqa: E402
-from app.db.session import get_connection, init_db  # noqa: E402
+from app.db.models import Asset, RiskException, SourceRecord, User  # noqa: E402
+from app.db.seed.seed_db import seed_all  # noqa: E402
+from app.db.session import dispose_engines, get_session, init_db  # noqa: E402
 from app.db.repository import get_categories, get_prompts  # noqa: E402
 from app.ingest.pipeline import run_pipeline  # noqa: E402
 
@@ -21,19 +24,27 @@ from app.ingest.pipeline import run_pipeline  # noqa: E402
 class TestIVMRPPlatform(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.test_db_fd, cls.test_db_path = tempfile.mkstemp(suffix='.db')
-        os.environ['IVMRP_DB_PATH'] = cls.test_db_path
+        cls.pg_container = None
+        test_url = os.environ.get('TEST_DATABASE_URL')
+        if test_url:
+            cls.database_url = test_url
+        else:
+            cls.pg_container = PostgresContainer('postgres:16-alpine')
+            cls.pg_container.start()
+            cls.database_url = cls.pg_container.get_connection_url(driver='psycopg')
+
+        os.environ['DATABASE_URL'] = cls.database_url
         cls.flask_app = create_app({'TESTING': True, 'SKIP_DB_INIT': True})
         cls.client = cls.flask_app.test_client()
 
-        init_db(cls.test_db_path, seed_if_empty=True)
-        run_pipeline(cls.test_db_path)
+        init_db(cls.database_url, seed_if_empty=True)
+        run_pipeline(cls.database_url)
 
     @classmethod
     def tearDownClass(cls):
-        os.close(cls.test_db_fd)
-        if os.path.exists(cls.test_db_path):
-            os.remove(cls.test_db_path)
+        dispose_engines()
+        if cls.pg_container is not None:
+            cls.pg_container.stop()
 
     def _auth_header(self, role):
         return {'Authorization': f'Bearer tok-{role}'}
@@ -291,11 +302,13 @@ class TestIVMRPPlatform(unittest.TestCase):
         dec = self.client.post(f'/api/exceptions/{eid}/decision', json={'decision': 'APPROVED'}, headers=manager_auth)
         self.assertEqual(dec.status_code, 200)
 
-        conn = get_connection(self.test_db_path)
-        cur = conn.cursor()
-        cur.execute("UPDATE exceptions SET expires_at = '2020-01-01' WHERE exception_id = ?", (eid,))
-        conn.commit()
-        conn.close()
+        session = get_session(self.database_url)
+        try:
+            exc_row = session.get(RiskException, eid)
+            exc_row.expires_at = '2020-01-01'
+            session.commit()
+        finally:
+            session.close()
 
         job_res = self.client.post('/api/jobs/check-sla-and-expiry', headers=manager_auth)
         self.assertEqual(job_res.status_code, 200)
@@ -354,12 +367,12 @@ class TestIVMRPPlatform(unittest.TestCase):
 
     def test_18_app_factory_and_db_backed_reference_tables(self):
         """Phase 0: Verify create_app() factory, statelessness across instances, and DB-backed CAT/prompts."""
-        conn = get_connection(self.test_db_path)
+        session = get_session(self.database_url)
         try:
-            cats = get_categories(conn)
-            prompts = get_prompts(conn)
+            cats = get_categories(session)
+            prompts = get_prompts(session)
         finally:
-            conn.close()
+            session.close()
 
         self.assertIn('java-library', cats)
         self.assertIn('system', prompts)
@@ -371,6 +384,32 @@ class TestIVMRPPlatform(unittest.TestCase):
         res = client2.get('/api/findings/FND-000001/detail', headers=self._auth_header('analyst'))
         self.assertEqual(res.status_code, 200)
         self.assertTrue(len(res.json['what']) > 10)
+
+    def test_19_postgres_indexes_and_idempotent_seed(self):
+        """Phase 1: Verify required PostgreSQL indexes exist and seed_all() is idempotent."""
+        session = get_session(self.database_url)
+        try:
+            idx_rows = session.execute(
+                text("SELECT indexname FROM pg_indexes WHERE schemaname = 'public'")
+            ).scalars().all()
+            for expected in ('ix_findings_cve_asset', 'ix_findings_status', 'ix_tasks_due_date', 'ix_audit_log_ts'):
+                self.assertIn(expected, idx_rows)
+
+            before_assets = session.scalar(select(func.count()).select_from(Asset))
+            before_sources = session.scalar(select(func.count()).select_from(SourceRecord))
+            before_users = session.scalar(select(func.count()).select_from(User))
+
+            seed_all(session)
+
+            after_assets = session.scalar(select(func.count()).select_from(Asset))
+            after_sources = session.scalar(select(func.count()).select_from(SourceRecord))
+            after_users = session.scalar(select(func.count()).select_from(User))
+
+            self.assertEqual(before_assets, after_assets)
+            self.assertEqual(before_sources, after_sources)
+            self.assertEqual(before_users, after_users)
+        finally:
+            session.close()
 
 
 if __name__ == '__main__':

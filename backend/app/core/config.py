@@ -2,7 +2,6 @@
 import datetime as dt
 import os
 
-# backend/app/core/config.py -> repo root is 3 levels up from backend/app/core
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BACKEND_DIR = os.path.dirname(APP_DIR)
 ROOT_DIR = os.path.dirname(BACKEND_DIR)
@@ -10,7 +9,8 @@ ROOT_DIR = os.path.dirname(BACKEND_DIR)
 DATA_DIR = os.path.join(ROOT_DIR, 'data')
 SEED_DIR = os.path.join(DATA_DIR, 'seed')
 STATIC_DIR = os.path.join(ROOT_DIR, 'static')
-DEFAULT_DB_PATH = os.path.join(DATA_DIR, 'ivmrp.db')
+
+DEFAULT_DATABASE_URL = 'postgresql+psycopg://ivmrp:ivmrp_dev_pass@localhost:5433/ivmrp'
 
 
 def load_env():
@@ -66,5 +66,14 @@ def get_today():
     return dt.date.fromisoformat(os.environ.get('DEMO_TODAY', '2026-11-11'))
 
 
-def get_db_path(db_path=None):
-    return db_path or os.environ.get('IVMRP_DB_PATH', DEFAULT_DB_PATH)
+def normalize_database_url(url):
+    if url.startswith('postgres://'):
+        return 'postgresql+psycopg://' + url[len('postgres://'):]
+    if url.startswith('postgresql://'):
+        return 'postgresql+psycopg://' + url[len('postgresql://'):]
+    return url
+
+
+def get_database_url(database_url=None):
+    raw = database_url or os.environ.get('DATABASE_URL', DEFAULT_DATABASE_URL)
+    return normalize_database_url(raw)

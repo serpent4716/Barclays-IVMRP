@@ -1,0 +1,177 @@
+"""Idempotent seed script loading data/seed/ JSON files into PostgreSQL."""
+import datetime as dt
+import json
+import os
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from werkzeug.security import generate_password_hash
+from ...core.config import SEED_DIR
+from ..models import (
+    AiPrompt, Asset, AssetRelationship, CategoryGuidance, IntelEpss, IntelKev,
+    IntelNvd, IntelWeight, SourceConfig, SourceRecord, TeamDescription,
+    TeamRouting, TeamUrgency, User
+)
+from ..session import get_session, init_db
+
+
+def _read_json(name):
+    with open(os.path.join(SEED_DIR, name + '.json'), 'r', encoding='utf-8') as f:
+        return json.load(f)
+
+
+def seed_reference_tables(session):
+    """Idempotently seeds category_guidance and ai_prompts."""
+    cat_path = os.path.join(SEED_DIR, 'categories.json')
+    if os.path.exists(cat_path):
+        for cat, info in _read_json('categories').items():
+            stmt = pg_insert(CategoryGuidance).values(
+                category=cat, what=info['what'], fix=info['fix']
+            ).on_conflict_do_nothing(index_elements=['category'])
+            session.execute(stmt)
+
+    prompt_path = os.path.join(SEED_DIR, 'prompts.json')
+    if os.path.exists(prompt_path):
+        for name, tpl in _read_json('prompts').items():
+            stmt = pg_insert(AiPrompt).values(
+                name=name, template=tpl
+            ).on_conflict_do_nothing(index_elements=['name'])
+            session.execute(stmt)
+
+    session.commit()
+
+
+def seed_from_json(session):
+    """Idempotently loads default JSON files from data/seed/ into PostgreSQL."""
+    if os.path.exists(os.path.join(SEED_DIR, 'assets.json')):
+        for a in _read_json('assets'):
+            stmt = pg_insert(Asset).values(
+                asset_id=a['asset_id'],
+                name=a['name'],
+                asset_type=a.get('asset_type'),
+                business_service=a.get('business_service'),
+                business_unit=a.get('business_unit'),
+                owner=a.get('owner'),
+                criticality=a.get('criticality', 'medium'),
+                internet_exposed=bool(a.get('internet_exposed')),
+                customer_facing=bool(a.get('customer_facing')),
+                crown_jewel=bool(a.get('crown_jewel')),
+                sensitive_data=bool(a.get('sensitive_data')),
+                regulatory_relevance=bool(a.get('regulatory_relevance')),
+                ip=a.get('ip'),
+                aliases=json.dumps(a.get('aliases', [])),
+            ).on_conflict_do_nothing(index_elements=['asset_id'])
+            session.execute(stmt)
+
+    if os.path.exists(os.path.join(SEED_DIR, 'intel.json')):
+        intel_data = _read_json('intel')
+        for cve_id, v in intel_data.get('nvd', {}).items():
+            stmt = pg_insert(IntelNvd).values(
+                cve_id=cve_id,
+                title=v['title'],
+                cvss_score=float(v['cvss_score']),
+                cwe=v.get('cwe'),
+                category=v.get('category'),
+                real_cve=bool(v.get('real', True)),
+            ).on_conflict_do_nothing(index_elements=['cve_id'])
+            session.execute(stmt)
+
+        for cve_id in intel_data.get('kev', []):
+            stmt = pg_insert(IntelKev).values(cve_id=cve_id).on_conflict_do_nothing(index_elements=['cve_id'])
+            session.execute(stmt)
+
+        for cve_id, ep in intel_data.get('epss', {}).items():
+            stmt = pg_insert(IntelEpss).values(cve_id=cve_id, score=float(ep)).on_conflict_do_nothing(index_elements=['cve_id'])
+            session.execute(stmt)
+
+        for rel in intel_data.get('relationships', []):
+            if len(rel) == 2:
+                stmt = pg_insert(AssetRelationship).values(
+                    source_asset_id=rel[0], target_asset_id=rel[1]
+                ).on_conflict_do_nothing(index_elements=['source_asset_id', 'target_asset_id'])
+                session.execute(stmt)
+
+        for w_name, w_val in intel_data.get('weights', {}).items():
+            stmt = pg_insert(IntelWeight).values(
+                name=w_name, weight=float(w_val)
+            ).on_conflict_do_nothing(index_elements=['name'])
+            session.execute(stmt)
+
+    if os.path.exists(os.path.join(SEED_DIR, 'teams.json')):
+        teams_data = _read_json('teams')
+        for cat, tm in teams_data.get('routing', {}).items():
+            stmt = pg_insert(TeamRouting).values(category=cat, team=tm).on_conflict_do_nothing(index_elements=['category'])
+            session.execute(stmt)
+        for tm, desc in teams_data.get('description', {}).items():
+            stmt = pg_insert(TeamDescription).values(team=tm, description=desc).on_conflict_do_nothing(index_elements=['team'])
+            session.execute(stmt)
+        for urg, u_info in teams_data.get('urgency', {}).items():
+            stmt = pg_insert(TeamUrgency).values(
+                urgency=urg, sla_days=int(u_info['sla_days']), label=u_info['label']
+            ).on_conflict_do_nothing(index_elements=['urgency'])
+            session.execute(stmt)
+
+    if os.path.exists(os.path.join(SEED_DIR, 'sources.json')):
+        sources_data = _read_json('sources')
+        now_str = str(dt.datetime.now())[:19]
+        existing_records_cnt = session.scalar(select(func.count()).select_from(SourceRecord))
+        for sid, scfg in sources_data.items():
+            stmt = pg_insert(SourceConfig).values(
+                source_id=sid,
+                name=scfg['name'],
+                type=scfg['type'],
+                field_mapping=json.dumps(scfg.get('map', {})),
+            ).on_conflict_do_nothing(index_elements=['source_id'])
+            session.execute(stmt)
+
+            if existing_records_cnt == 0:
+                for r in scfg.get('records', []):
+                    session.add(SourceRecord(
+                        source_id=sid,
+                        source_name=scfg['name'],
+                        source_type=scfg['type'],
+                        payload=json.dumps(r),
+                        created_at=now_str,
+                    ))
+
+    session.commit()
+    seed_reference_tables(session)
+
+
+def seed_default_users(session):
+    now_str = str(dt.datetime.now())[:19]
+    default_users = [
+        ('USR-0001', 'admin', 'admin123', 'admin', None, 'Platform Administrator', 'admin@example.com'),
+        ('USR-0002', 'analyst', 'analyst123', 'analyst', None, 'Security Analyst', 'analyst@example.com'),
+        ('USR-0003', 'manager', 'manager123', 'manager', None, 'Vulnerability Manager', 'manager@example.com'),
+        ('USR-0004', 'owner', 'owner123', 'owner', 'backend-dev-team', 'Backend Team Lead', 'owner@example.com'),
+        ('USR-0005', 'executive', 'executive123', 'executive', None, 'Chief Information Security Officer', 'ciso@example.com'),
+        ('USR-0006', 'auditor', 'auditor123', 'auditor', None, 'External Compliance Auditor', 'auditor@example.com'),
+    ]
+    for uid, u, p, r, tm, name, email in default_users:
+        stmt = pg_insert(User).values(
+            user_id=uid,
+            username=u,
+            password_hash=generate_password_hash(p),
+            role=r,
+            team=tm,
+            full_name=name,
+            email=email,
+            created_at=now_str,
+        ).on_conflict_do_nothing(index_elements=['username'])
+        session.execute(stmt)
+    session.commit()
+
+
+def seed_all(session):
+    seed_from_json(session)
+    seed_default_users(session)
+
+
+if __name__ == '__main__':
+    init_db(seed_if_empty=True)
+    s = get_session()
+    try:
+        seed_all(s)
+    finally:
+        s.close()
+    print('Database seeded idempotently.')

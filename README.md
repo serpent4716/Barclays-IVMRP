@@ -86,7 +86,13 @@ docker compose up --build -d
 # Check container status
 docker compose ps
 ```
-The application will be live at: **`http://localhost:5000`** with all changes permanently stored in `./data/ivmrp.db`.
+The application will be live at: **`http://localhost:5000`** backed by PostgreSQL 16 (`ivmrp-postgres`) with persistent named volume `pgdata`.
+
+To backup or restore the PostgreSQL database (`pg_dump` / `pg_restore`):
+```bash
+./deploy/backup_db.sh
+./deploy/restore_db.sh data/backups/ivmrp_YYYYMMDD_HHMMSS.dump
+```
 
 To stop the container:
 ```bash
@@ -207,12 +213,15 @@ Barclays-IVMRP/
 │   │   ├── graph/           # BFS attack path traversal & topology graph builder
 │   │   ├── workflow/        # SLA tracking, expiry scan, analytics metrics
 │   │   ├── ai/              # Multi-tier AI providers (Gemini -> Ollama -> rules) & DB prompts
-│   │   ├── db/              # SQLite session, schema, seeding, repository CRUD
+│   │   ├── db/              # SQLAlchemy models, Alembic migrations, PostgreSQL session & seed
 │   │   └── integrations/    # Enterprise connector packages (JIRA, ServiceNow, SonarQube, Jenkins)
-│   └── requirements.txt     # Backend Python dependencies (Flask 3.x, Gunicorn 21+)
+│   ├── alembic.ini          # Alembic migration configuration
+│   └── requirements.txt     # Backend Python dependencies (Flask 3.x, Gunicorn 21+, SQLAlchemy, Alembic)
 ├── deploy/
 │   ├── Dockerfile           # Multi-stage lightweight Docker image (Gunicorn WSGI)
-│   └── docker-compose.yml   # Deployment compose configuration
+│   ├── docker-compose.yml   # Deployment compose configuration (app + PostgreSQL)
+│   ├── backup_db.sh         # PostgreSQL backup script using pg_dump
+│   └── restore_db.sh        # PostgreSQL restore script using pg_restore
 ├── docker-compose.yml       # Root one-command Docker orchestration
 ├── gen_pages.py             # Static page generator for dashboards and API testing pages
 ├── .env.example             # Template for environment configuration

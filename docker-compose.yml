@@ -1,4 +1,22 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: ivmrp-postgres
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-ivmrp}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-ivmrp_dev_pass}
+      - POSTGRES_DB=${POSTGRES_DB:-ivmrp}
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ivmrp} -d ${POSTGRES_DB:-ivmrp}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   ivmrp-app:
     build:
       context: .
@@ -6,10 +24,12 @@ services:
     image: barclays-ivmrp:latest
     container_name: barclays-ivmrp
     network_mode: "host"
-    volumes:
-      - ./data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
       - PORT=5000
+      - DATABASE_URL=${DATABASE_URL:-postgresql+psycopg://ivmrp:ivmrp_dev_pass@localhost:5433/ivmrp}
       - SECRET_KEY=${SECRET_KEY:-ivmrp-enterprise-secret-key-2026}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
@@ -17,3 +37,6 @@ services:
       - OLLAMA_MODEL=${OLLAMA_MODEL:-deepseek-coder:latest}
       - DEMO_TODAY=${DEMO_TODAY:-2026-11-11}
     restart: unless-stopped
+
+volumes:
+  pgdata:

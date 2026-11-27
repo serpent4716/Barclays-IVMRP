@@ -57,12 +57,12 @@ README.md
 
 ## Phase 1: PostgreSQL migration [core]
 
-- [ ] 1.1 Add SQLAlchemy models for all current tables (assets, relationships, intel, teams, sources, source_records, findings, tasks, exceptions, audit_log, pipeline_runs, users) and Alembic migrations.
-- [ ] 1.2 Add a `postgres` service to `docker-compose.yml` with a named volume and a healthcheck. Config through `DATABASE_URL`. No SQLite code paths remain.
-- [ ] 1.3 Read all data from the database per request (no in-memory cache `S`). This also fixes the multi-worker stale-state bug. Acceptance: close a task, then 20 repeated reads under Gunicorn with 2 or more workers all show `CLOSED`.
-- [ ] 1.4 Seed script loads `data/seed/` into an empty database. Seed is idempotent.
-- [ ] 1.5 Tests run against a throwaway PostgreSQL (testcontainers or a CI service container). Add indexes on (cve_id, asset_id), finding status, task due date, audit timestamp.
-- [ ] 1.6 Backup and restore script using `pg_dump` and `pg_restore`. Document it.
+- [x] 1.1 Add SQLAlchemy models for all current tables (assets, relationships, intel, teams, sources, source_records, findings, tasks, exceptions, audit_log, pipeline_runs, users) and Alembic migrations.
+- [x] 1.2 Add a `postgres` service to `docker-compose.yml` with a named volume and a healthcheck. Config through `DATABASE_URL`. No SQLite code paths remain.
+- [x] 1.3 Read all data from the database per request (no in-memory cache `S`). This also fixes the multi-worker stale-state bug. Acceptance: close a task, then 20 repeated reads under Gunicorn with 2 or more workers all show `CLOSED`.
+- [x] 1.4 Seed script loads `data/seed/` into an empty database. Seed is idempotent.
+- [x] 1.5 Tests run against a throwaway PostgreSQL (testcontainers or a CI service container). Add indexes on (cve_id, asset_id), finding status, task due date, audit timestamp.
+- [x] 1.6 Backup and restore script using `pg_dump` and `pg_restore`. Document it.
 
 ## Phase 2: Security fixes and known bugs [core]
 

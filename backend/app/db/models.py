@@ -1,1 +1,228 @@
-"""SQLAlchemy models placeholder (Phase 1 PostgreSQL migration)."""
+"""SQLAlchemy 2.0 ORM models for IVMRP PostgreSQL database."""
+from sqlalchemy import Boolean, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Asset(Base):
+    __tablename__ = 'assets'
+
+    asset_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    asset_type: Mapped[str | None] = mapped_column(String(100))
+    business_service: Mapped[str | None] = mapped_column(String(255))
+    business_unit: Mapped[str | None] = mapped_column(String(255))
+    owner: Mapped[str | None] = mapped_column(String(255))
+    criticality: Mapped[str | None] = mapped_column(String(32))
+    internet_exposed: Mapped[bool] = mapped_column(Boolean, default=False)
+    customer_facing: Mapped[bool] = mapped_column(Boolean, default=False)
+    crown_jewel: Mapped[bool] = mapped_column(Boolean, default=False)
+    sensitive_data: Mapped[bool] = mapped_column(Boolean, default=False)
+    regulatory_relevance: Mapped[bool] = mapped_column(Boolean, default=False)
+    ip: Mapped[str | None] = mapped_column(String(64))
+    aliases: Mapped[str | None] = mapped_column(Text)
+
+
+class AssetRelationship(Base):
+    __tablename__ = 'asset_relationships'
+
+    source_asset_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    target_asset_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+
+class IntelNvd(Base):
+    __tablename__ = 'intel_nvd'
+
+    cve_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    cvss_score: Mapped[float] = mapped_column(Float, nullable=False)
+    cwe: Mapped[str | None] = mapped_column(String(64))
+    category: Mapped[str | None] = mapped_column(String(64))
+    real_cve: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class IntelKev(Base):
+    __tablename__ = 'intel_kev'
+
+    cve_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+
+class IntelEpss(Base):
+    __tablename__ = 'intel_epss'
+
+    cve_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    score: Mapped[float] = mapped_column(Float, nullable=False)
+
+
+class IntelWeight(Base):
+    __tablename__ = 'intel_weights'
+
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    weight: Mapped[float] = mapped_column(Float, nullable=False)
+
+
+class TeamRouting(Base):
+    __tablename__ = 'teams_routing'
+
+    category: Mapped[str] = mapped_column(String(64), primary_key=True)
+    team: Mapped[str] = mapped_column(String(128), nullable=False)
+
+
+class TeamDescription(Base):
+    __tablename__ = 'teams_description'
+
+    team: Mapped[str] = mapped_column(String(128), primary_key=True)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class TeamUrgency(Base):
+    __tablename__ = 'teams_urgency'
+
+    urgency: Mapped[str] = mapped_column(String(32), primary_key=True)
+    sla_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    label: Mapped[str] = mapped_column(String(255), nullable=False)
+
+
+class CategoryGuidance(Base):
+    __tablename__ = 'category_guidance'
+
+    category: Mapped[str] = mapped_column(String(64), primary_key=True)
+    what: Mapped[str] = mapped_column(Text, nullable=False)
+    fix: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class AiPrompt(Base):
+    __tablename__ = 'ai_prompts'
+
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    template: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class SourceConfig(Base):
+    __tablename__ = 'sources_config'
+
+    source_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    type: Mapped[str] = mapped_column(String(128), nullable=False)
+    field_mapping: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class SourceRecord(Base):
+    __tablename__ = 'source_records'
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    source_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    source_type: Mapped[str] = mapped_column(String(128), nullable=False)
+    payload: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class Finding(Base):
+    __tablename__ = 'findings'
+    __table_args__ = (
+        Index('ix_findings_cve_asset', 'cve_id', 'asset_id'),
+        Index('ix_findings_status', 'status'),
+    )
+
+    finding_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    cve_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    asset_id: Mapped[str] = mapped_column(String(64), ForeignKey('assets.asset_id'), nullable=False)
+    asset_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    business_unit: Mapped[str] = mapped_column(String(255), nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    cvss_score: Mapped[float] = mapped_column(Float, nullable=False)
+    cwe: Mapped[str | None] = mapped_column(String(64))
+    category: Mapped[str | None] = mapped_column(String(64))
+    real_cve: Mapped[bool] = mapped_column(Boolean, default=True)
+    risk_score: Mapped[int] = mapped_column(Integer, nullable=False)
+    risk_level: Mapped[str] = mapped_column(String(32), nullable=False)
+    urgency: Mapped[str] = mapped_column(String(32), nullable=False)
+    urgency_label: Mapped[str] = mapped_column(String(255), nullable=False)
+    fix_team: Mapped[str] = mapped_column(String(128), nullable=False)
+    business_owner: Mapped[str] = mapped_column(String(255), nullable=False)
+    fix_reason: Mapped[str | None] = mapped_column(Text)
+    first_seen: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    kev: Mapped[bool] = mapped_column(Boolean, default=False)
+    epss: Mapped[float] = mapped_column(Float, default=0.0)
+    sources_json: Mapped[str] = mapped_column(Text, nullable=False)
+    risk_factors_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    updated_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class Task(Base):
+    __tablename__ = 'tasks'
+    __table_args__ = (
+        Index('ix_tasks_due_date', 'due_date'),
+    )
+
+    task_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    finding_id: Mapped[str] = mapped_column(String(64), ForeignKey('findings.finding_id'), nullable=False)
+    cve_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    asset_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    fix_team: Mapped[str] = mapped_column(String(128), nullable=False)
+    business_owner: Mapped[str] = mapped_column(String(255), nullable=False)
+    urgency: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    due_date: Mapped[str] = mapped_column(String(32), nullable=False)
+    closed_at: Mapped[str | None] = mapped_column(String(32))
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    updated_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class RiskException(Base):
+    __tablename__ = 'exceptions'
+
+    exception_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    finding_id: Mapped[str] = mapped_column(String(64), ForeignKey('findings.finding_id'), nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text)
+    requested_by: Mapped[str | None] = mapped_column(String(128))
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    days: Mapped[int] = mapped_column(Integer, nullable=False)
+    expires_at: Mapped[str | None] = mapped_column(String(32))
+    decided_by: Mapped[str | None] = mapped_column(String(128))
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class AuditLog(Base):
+    __tablename__ = 'audit_log'
+    __table_args__ = (
+        Index('ix_audit_log_ts', 'ts'),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ts: Mapped[str] = mapped_column(String(32), nullable=False)
+    user: Mapped[str] = mapped_column(String(128), nullable=False)
+    action: Mapped[str] = mapped_column(String(128), nullable=False)
+    detail: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class PipelineRun(Base):
+    __tablename__ = 'pipeline_runs'
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ts: Mapped[str] = mapped_column(String(32), nullable=False)
+    sources_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    raw_records: Mapped[int] = mapped_column(Integer, nullable=False)
+    canonical_findings: Mapped[int] = mapped_column(Integer, nullable=False)
+    duplicates_merged: Mapped[int] = mapped_column(Integer, nullable=False)
+    errors_json: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class User(Base):
+    __tablename__ = 'users'
+
+    user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    username: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    role: Mapped[str] = mapped_column(String(32), nullable=False)
+    team: Mapped[str | None] = mapped_column(String(128))
+    full_name: Mapped[str | None] = mapped_column(String(255))
+    email: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)

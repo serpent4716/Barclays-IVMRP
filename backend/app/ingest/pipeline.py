@@ -1,7 +1,7 @@
 """Stateless ingestion, normalization, scoring, and non-destructive DB pipeline."""
 import datetime as dt
 from ..auth.rbac import current_role
-from ..db.session import get_connection
+from ..db.session import get_session
 from ..db.repository import (
     get_assets, get_intel, get_teams, get_sources, get_findings,
     get_or_create_finding_id, get_or_create_task_id,
@@ -14,14 +14,14 @@ from .normalize import normalize_record
 from .dedup import deduplicate_records
 
 
-def run_pipeline(db_path=None, actor=None):
+def run_pipeline(database_url=None, actor=None):
     """Normalizes scanner feeds, deduplicates, scores, and non-destructively upserts findings and tasks."""
-    conn = get_connection(db_path)
+    session = get_session(database_url)
     try:
-        assets = get_assets(conn)
-        intel = get_intel(conn)
-        teams = get_teams(conn)
-        sources = get_sources(conn)
+        assets = get_assets(session)
+        intel = get_intel(session)
+        teams = get_teams(session)
+        sources = get_sources(session)
 
         attack_paths = compute_paths(assets, intel['relationships'])
         idx = {}
@@ -36,7 +36,7 @@ def run_pipeline(db_path=None, actor=None):
 
         for _, f in dedup.items():
             a = assets[f['asset_id']]
-            fid = get_or_create_finding_id(conn, f['cve_id'], f['asset_id'])
+            fid = get_or_create_finding_id(session, f['cve_id'], f['asset_id'])
             f['finding_id'] = fid
             f['asset_name'] = a['name']
             f['business_unit'] = a['business_unit']
@@ -50,7 +50,7 @@ def run_pipeline(db_path=None, actor=None):
             f['fix_reason'] = f"{f['category']} issue -> {f['fix_team']}"
             f['status'] = 'ASSIGNED'
 
-            tid = get_or_create_task_id(conn, fid)
+            tid = get_or_create_task_id(session, fid)
             t_default = dict(
                 task_id=tid,
                 finding_id=fid,
@@ -64,12 +64,12 @@ def run_pipeline(db_path=None, actor=None):
                 due_date=str(dt.date.fromisoformat(f['first_seen']) + dt.timedelta(days=U['sla_days'])),
                 closed_at=None,
             )
-            upsert_canonical_finding_and_task(conn, f, t_default)
+            upsert_canonical_finding_and_task(session, f, t_default)
 
-        findings = get_findings(conn)
+        findings = get_findings(session)
         duplicates_merged = raw_count - len(errors) - len(findings)
-        log_pipeline_run(conn, len(sources), raw_count, len(findings), duplicates_merged, errors)
-        log_audit(conn, actor or current_role() or 'system', 'pipeline_run',
+        log_pipeline_run(session, len(sources), raw_count, len(findings), duplicates_merged, errors)
+        log_audit(session, actor or current_role() or 'system', 'pipeline_run',
                   f"sources={len(sources)} raw={raw_count} canonical={len(findings)} errors={len(errors)}")
 
         return dict(
@@ -80,4 +80,4 @@ def run_pipeline(db_path=None, actor=None):
             import_errors=errors,
         )
     finally:
-        conn.close()
+        session.close()
