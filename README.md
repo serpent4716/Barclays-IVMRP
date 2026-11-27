@@ -106,7 +106,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 
 # Install requirements
-pip install -r requirements.txt
+pip install -r backend/requirements.txt
 ```
 
 #### 3. Configuration (Optional: Gemini AI or Ollama)
@@ -127,7 +127,7 @@ OLLAMA_MODEL=deepseek-coder:latest
 
 #### 4. Run Locally
 ```bash
-python3 app.py
+PYTHONPATH=backend python3 -m app
 ```
 Open your browser to: **`http://localhost:5000`**
 
@@ -153,7 +153,7 @@ Clicking any role card on the homepage logs you in automatically. Credentials fo
 Run the automated test suite covering RBAC, deduplication, scoring maths, BFS attack paths, task persistence across pipeline re-runs, dynamic scanner uploads, and fallback mode:
 
 ```bash
-python3 -m unittest discover -s tests -p "test_*.py" -v
+python3 -m unittest discover -s tests/backend -p "test_*.py" -v
 ```
 
 ---
@@ -196,20 +196,33 @@ The platform includes 28 RESTful endpoints. An interactive catalog is accessible
 
 ```
 Barclays-IVMRP/
-├── Dockerfile               # Multi-stage lightweight Docker image (Gunicorn WSGI)
-├── docker-compose.yml       # Docker orchestration with persistent volume and host networking
-├── app.py                   # Flask server, REST APIs, enterprise auth, pipeline orchestration
-├── db.py                    # SQLite persistence layer, user management, non-destructive upserts
+├── backend/
+│   ├── app/
+│   │   ├── __init__.py      # Application factory (create_app)
+│   │   ├── api/             # Flask blueprints by domain (auth, assets, findings, imports, tasks, etc.)
+│   │   ├── core/            # Config, security helpers, error handlers, audit logging
+│   │   ├── auth/            # Token creation/verification, RBAC decorators, user helpers
+│   │   ├── ingest/          # Field-mapping normalization, deduplication, pipeline runner
+│   │   ├── scoring/         # Deterministic 0-100 risk engine, urgency, factors
+│   │   ├── graph/           # BFS attack path traversal & topology graph builder
+│   │   ├── workflow/        # SLA tracking, expiry scan, analytics metrics
+│   │   ├── ai/              # Multi-tier AI providers (Gemini -> Ollama -> rules) & DB prompts
+│   │   ├── db/              # SQLite session, schema, seeding, repository CRUD
+│   │   └── integrations/    # Enterprise connector packages (JIRA, ServiceNow, SonarQube, Jenkins)
+│   └── requirements.txt     # Backend Python dependencies (Flask 3.x, Gunicorn 21+)
+├── deploy/
+│   ├── Dockerfile           # Multi-stage lightweight Docker image (Gunicorn WSGI)
+│   └── docker-compose.yml   # Deployment compose configuration
+├── docker-compose.yml       # Root one-command Docker orchestration
 ├── gen_pages.py             # Static page generator for dashboards and API testing pages
-├── requirements.txt         # Project dependencies (Flask 3.x, Gunicorn 21+)
 ├── .env.example             # Template for environment configuration
 ├── tests/
-│   └── test_platform.py     # 17 automated unittest test suites
+│   ├── backend/
+│   │   └── test_platform.py # 18 automated unittest test suites
+│   ├── e2e/                 # Playwright end-to-end tests
+│   └── fixtures/            # Sample scanner outputs & mock server payloads
 ├── data/
-│   ├── assets.json          # Synthetic asset inventory (12 assets with metadata)
-│   ├── intel.json           # Real CVE definitions, CVSS, CISA KEV flags, EPSS scores, topologies
-│   ├── sources.json         # 8 heterogeneous scanner configs & sample records
-│   ├── teams.json           # Routing rules, team descriptions, SLA configurations
+│   ├── seed/                # Synthetic assets, intel, sources, teams, categories, AI prompts
 │   └── ivmrp.db             # Persistent SQLite database (created automatically; git-ignored)
 ├── static/
 │   ├── index.html           # Authentication portal (sign in / registration)
@@ -218,7 +231,9 @@ Barclays-IVMRP/
 │   ├── favicon.svg          # Vector brand favicon
 │   ├── dashboard_*.html     # 6 role-based dashboard views
 │   └── api_*.html           # 34 interactive API testing pages (index: api_index.html)
-├── PROJECT_REPORT.md        # Prototype development report, benchmarks, and roadmap
+├── docs/                    # Architecture, API, security, user/admin guides
+├── frontend/                # React app target (Phase 9)
+├── PROJECT_REPORT.md        # Phased development roadmap & deliverables
 └── SYSTEM_GUIDE.md          # In-depth system architecture guide and delivery logs
 ```
 

@@ -46,18 +46,14 @@ This explains the whole platform: what exists, what is connected to what, how a 
 ## 3. File map
 | Path | Role |
 |---|---|
-| `Dockerfile` | Multi-stage, non-root container image running Gunicorn production server |
-| `docker-compose.yml` | Container orchestration with `./data` volume persistence and host networking |
+| `deploy/Dockerfile` | Multi-stage, non-root container image running Gunicorn production server (`app:create_app()`) |
+| `docker-compose.yml` / `deploy/docker-compose.yml` | Container orchestration with `./data` volume persistence and host networking |
 | `README.md` | Standard GitHub project overview, quickstart, role logins, testing, and API guide |
-| `app.py` | Everything on the server: pipeline, scoring, routing, auth, tasks, exceptions, AI, REST API |
-| `db.py` | SQLite database schema, seeding, non-destructive upserts, user management, and persistent CRUD operations |
-| `data/ivmrp.db` | Persistent SQLite database (WAL mode; git-ignored) storing findings, tasks, exceptions, users, and audit log |
-| `data/assets.json` | 12 fake assets with business context (owner, criticality, internet exposure, crown jewel...) |
-| `data/intel.json` | Vulnerability catalogue (13 real CVEs + 5 non-CVE findings), KEV flags, EPSS scores, asset links, score weights |
-| `data/sources.json` | 8 sources, each with its own field-name mapping and records |
-| `data/teams.json` | Category-to-team routing rules, team descriptions, urgency levels with SLA days |
+| `backend/app/` | Modular Flask application factory (`create_app()`), blueprints (`api/`), `core/`, `auth/`, `ingest/`, `scoring/`, `graph/`, `workflow/`, `ai/`, `db/`, `integrations/` |
+| `data/ivmrp.db` | Persistent SQLite database (WAL mode; git-ignored) storing findings, tasks, exceptions, users, categories, prompts, and audit log |
+| `data/seed/` | Seed JSON data (`assets.json`, `intel.json`, `sources.json`, `teams.json`, `categories.json`, `prompts.json`) |
 | `static/` | Login & signup portal, 6 dashboards, 34 API pages (`static/api_*.html`, index: `api_index.html`), `app.js`, `style.css` |
-| `tests/test_platform.py` | 17 automated test suites verifying auth, team scoping, pipeline, persistence, scoring, RBAC, feeds, topology graph, dynamic config, automated jobs, and AI |
+| `tests/backend/test_platform.py` | 18 automated test suites verifying app factory, auth, team scoping, pipeline, persistence, scoring, RBAC, feeds, topology graph, dynamic config, automated jobs, and AI |
 | `.env.example` / `.env` | Environment configuration (Gemini keys, Ollama host, port, secrets) |
 
 ## 4. How everything is connected
@@ -223,6 +219,8 @@ Remaining Inefficiencies and Risks:
 | 6 | Multi-Tier AI Engine | Tiered AI fallback: Google Gemini API → Ollama Local Models (`deepseek-coder:latest`) → deterministic rules. Automatic local model detection and UI backend indicator |
 | 7 | Enterprise Portability & Auth | Docker containerization (`Dockerfile`, `docker-compose.yml`), persistent shared `./data` volume, salted password hashing, signed sessions, team scoping, user management (`/api/me`, `/api/users`), and live CISA KEV feed sync (`/api/feeds/sync`) |
 | 8 | **Visual Analytics, Topology Canvas & Automation** | **Interactive Chart.js visualizations (urgency doughnut, BU bar, team workload), interactive SVG network topology diagram (`/api/attack-paths/graph`), real-time search & multi-filter bar, automated exception expiry & SLA escalation engine (`POST /api/jobs/check-sla-and-expiry`), dynamic governance config API (`PUT /api/config`), and 17 automated test suites** |
+
+| Phase 0 | **Repository Reorganisation & App Factory** | **Moved backend into `backend/app/` (`api/`, `core/`, `auth/`, `ingest/`, `scoring/`, `graph/`, `workflow/`, `ai/`, `db/`, `integrations/`), split routes into Flask blueprints + `create_app()`, removed global `S`/`AUDIT` dicts, moved `CAT` and AI prompts into DB tables (`category_guidance`, `ai_prompts`) seeded from `data/seed/`, updated `deploy/` & `tests/backend/` (18 passing tests)** |
 
 ## 11. What is still pending
 Live Gemini check with a real key; automated live NVD/EPSS scheduled cron feeds; graph database (Neo4j) for billion-edge traversal; notifications (Slack/email); CI/CD pipeline. The full table of what to add and which technology to use is in section 11 of `PROJECT_REPORT.md`.

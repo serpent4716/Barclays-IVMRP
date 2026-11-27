@@ -1,0 +1,46 @@
+{
+  "java-library": {
+    "what": "A flaw in a Java library or framework our application is built on. Attackers can often abuse it remotely to run their own code on the server.",
+    "fix": "Upgrade the library to the fixed version, rebuild, redeploy and re-scan. Check dependency lock files for other copies."
+  },
+  "web-app": {
+    "what": "A weakness in the application's own logic, found by testers, that lets a user see or do things they should not.",
+    "fix": "Add the missing authorization/validation check in code, add a regression test, release, then ask testers to retest."
+  },
+  "frontend-lib": {
+    "what": "A flaw in a browser-side (JavaScript/npm) component or page. It can let attackers run script in a customer's browser or slow the site down.",
+    "fix": "Update the npm package or sanitize the affected input/output, rebuild the UI and redeploy."
+  },
+  "web-server": {
+    "what": "A weakness in the web or HTTP server software that exposes files or lets attackers overload the service.",
+    "fix": "Apply the vendor patch or the recommended configuration change, restart the service and verify."
+  },
+  "os": {
+    "what": "A flaw in the operating system or a core system component that can let a local user or malware gain full control of the machine.",
+    "fix": "Install the OS/package update, reboot if required, and confirm the version."
+  },
+  "file-transfer": {
+    "what": "A flaw in file-transfer software used to exchange data. Attackers have used it to steal data in bulk.",
+    "fix": "Apply the emergency vendor patch, review logs for past abuse, and restrict internet access to it."
+  },
+  "network": {
+    "what": "A flaw in a network appliance (load balancer/gateway) that can leak session data or let attackers into the network.",
+    "fix": "Upgrade the appliance firmware, invalidate active sessions, and review access logs."
+  },
+  "database": {
+    "what": "A weakness around a database that could expose or alter stored records.",
+    "fix": "Patch the database or host, tighten access rules, and verify backups."
+  },
+  "container": {
+    "what": "A weakness in a container image or Kubernetes setting that can let an attacker break out to the host or other workloads.",
+    "fix": "Rebuild from a patched base image or remove the risky setting (e.g. privileged mode), then redeploy."
+  },
+  "cloud": {
+    "what": "A cloud misconfiguration, such as storage that is open to the public, that can expose data without any hacking.",
+    "fix": "Block public access, review who accessed it, and add a guardrail policy to prevent a repeat."
+  },
+  "identity": {
+    "what": "A weakness in how people or systems sign in. Attackers who exploit it can impersonate powerful accounts.",
+    "fix": "Enforce MFA on privileged accounts / apply the identity patch, then review recent sign-ins."
+  }
+}

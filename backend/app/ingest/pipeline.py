@@ -1,0 +1,83 @@
+"""Stateless ingestion, normalization, scoring, and non-destructive DB pipeline."""
+import datetime as dt
+from ..auth.rbac import current_role
+from ..db.session import get_connection
+from ..db.repository import (
+    get_assets, get_intel, get_teams, get_sources, get_findings,
+    get_or_create_finding_id, get_or_create_task_id,
+    upsert_canonical_finding_and_task, log_pipeline_run, log_audit
+)
+from ..graph.path_engine import compute_paths
+from ..scoring.score import score_finding, risk_level
+from ..scoring.urgency import compute_urgency
+from .normalize import normalize_record
+from .dedup import deduplicate_records
+
+
+def run_pipeline(db_path=None, actor=None):
+    """Normalizes scanner feeds, deduplicates, scores, and non-destructively upserts findings and tasks."""
+    conn = get_connection(db_path)
+    try:
+        assets = get_assets(conn)
+        intel = get_intel(conn)
+        teams = get_teams(conn)
+        sources = get_sources(conn)
+
+        attack_paths = compute_paths(assets, intel['relationships'])
+        idx = {}
+        for a in assets.values():
+            for k in [a['name'], a['ip']] + a['aliases']:
+                if k:
+                    idx[str(k).lower()] = a['asset_id']
+
+        dedup, errors, raw_count, src_counts = deduplicate_records(
+            sources, idx, intel['nvd'], normalize_record
+        )
+
+        for _, f in dedup.items():
+            a = assets[f['asset_id']]
+            fid = get_or_create_finding_id(conn, f['cve_id'], f['asset_id'])
+            f['finding_id'] = fid
+            f['asset_name'] = a['name']
+            f['business_unit'] = a['business_unit']
+            f['risk_score'], f['kev'], f['epss'], f['risk_factors'] = score_finding(f, assets, intel, attack_paths)
+            f['risk_level'] = risk_level(f['risk_score'])
+            f['urgency'] = compute_urgency(f['risk_score'], f['kev'], a['internet_exposed'])
+            U = teams['urgency'][f['urgency']]
+            f['urgency_label'] = U['label']
+            f['fix_team'] = teams['routing'].get(f['category'], 'security-triage-team')
+            f['business_owner'] = a['owner']
+            f['fix_reason'] = f"{f['category']} issue -> {f['fix_team']}"
+            f['status'] = 'ASSIGNED'
+
+            tid = get_or_create_task_id(conn, fid)
+            t_default = dict(
+                task_id=tid,
+                finding_id=fid,
+                cve_id=f['cve_id'],
+                title=f['title'],
+                asset_name=f['asset_name'],
+                fix_team=f['fix_team'],
+                business_owner=a['owner'],
+                urgency=f['urgency'],
+                status='ASSIGNED',
+                due_date=str(dt.date.fromisoformat(f['first_seen']) + dt.timedelta(days=U['sla_days'])),
+                closed_at=None,
+            )
+            upsert_canonical_finding_and_task(conn, f, t_default)
+
+        findings = get_findings(conn)
+        duplicates_merged = raw_count - len(errors) - len(findings)
+        log_pipeline_run(conn, len(sources), raw_count, len(findings), duplicates_merged, errors)
+        log_audit(conn, actor or current_role() or 'system', 'pipeline_run',
+                  f"sources={len(sources)} raw={raw_count} canonical={len(findings)} errors={len(errors)}")
+
+        return dict(
+            sources=len(sources),
+            raw_records=raw_count,
+            canonical_findings=len(findings),
+            duplicates_merged=duplicates_merged,
+            import_errors=errors,
+        )
+    finally:
+        conn.close()

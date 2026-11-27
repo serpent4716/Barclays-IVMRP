@@ -2,7 +2,7 @@ services:
   ivmrp-app:
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: deploy/Dockerfile
     image: barclays-ivmrp:latest
     container_name: barclays-ivmrp
     network_mode: "host"
