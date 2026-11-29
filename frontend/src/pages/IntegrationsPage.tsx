@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { DataTable } from '../components/DataTable';
 import { StatusBadge } from '../components/Badges';
+import { ImportsPage } from './ImportsPage';
 
 export function IntegrationsPage() {
   const qc = useQueryClient();
@@ -96,6 +97,8 @@ export function IntegrationsPage() {
   -F "file=@trivy-report.json"`}
         </pre>
       </div>
+
+      <ImportsPage />
     </>
   );
 }

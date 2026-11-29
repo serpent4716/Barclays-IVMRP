@@ -50,7 +50,7 @@ export function AppRoutes() {
         <Route path="attack-paths" element={<Guard section="attack-paths"><AttackPathsPage /></Guard>} />
         <Route path="remediation" element={<Guard section="remediation"><RemediationPage /></Guard>} />
         <Route path="exceptions" element={<Guard section="exceptions"><ExceptionsPage /></Guard>} />
-        <Route path="imports" element={<Guard section="imports"><ImportsPage /></Guard>} />
+        <Route path="imports" element={<Navigate to="/integrations" replace />} />
         <Route path="integrations" element={<Guard section="integrations"><IntegrationsPage /></Guard>} />
         <Route path="audit" element={<Guard section="audit"><AuditPage /></Guard>} />
         <Route path="governance" element={<Guard section="governance"><GovernancePage /></Guard>} />

@@ -138,8 +138,8 @@ button, input, select, textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  flex-wrap: wrap;
+  gap: 10px;
+  flex-wrap: nowrap;
 }
 
 .brand {
@@ -168,22 +168,29 @@ button, input, select, textarea {
 .pill-nav {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px;
+  gap: 2px;
+  padding: 3px;
   border-radius: 9999px;
   background: var(--surface);
   border: 1px solid var(--border);
   overflow-x: auto;
-  max-width: 100%;
+  scrollbar-width: none;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.pill-nav::-webkit-scrollbar {
+  display: none;
 }
 
 .pill-nav-item {
-  padding: 5px 13px;
+  padding: 5px 10px;
   border-radius: 9999px;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--text-muted);
   white-space: nowrap;
+  flex-shrink: 0;
   transition: background 100ms ease-out, color 100ms ease-out;
 }
 
@@ -447,20 +454,63 @@ table.data-table {
 .drawer-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(9, 10, 15, 0.65);
+  background: rgba(9, 10, 15, 0.72);
   backdrop-filter: blur(4px);
   z-index: 50;
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
 }
 
 .drawer-panel {
-  width: min(640px, 95vw);
-  height: 100vh;
+  width: min(720px, 95vw);
+  max-height: 88vh;
   overflow-y: auto;
   background: var(--surface);
-  border-left: 1px solid var(--border);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   padding: 24px;
+}
+
+.ai-fab {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 18px;
+  border-radius: 9999px;
+  background: var(--primary);
+  color: var(--on-primary);
+  border: none;
+  font-weight: 600;
+  font-size: 13.5px;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(16, 185, 129, 0.28);
+}
+
+.ai-fab:hover {
+  background: var(--primary-hover);
+}
+
+.ai-popup {
+  position: fixed;
+  bottom: 78px;
+  right: 24px;
+  z-index: 46;
+  width: min(420px, 92vw);
+  max-height: 74vh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
 }
 
 .obsidian-grid {

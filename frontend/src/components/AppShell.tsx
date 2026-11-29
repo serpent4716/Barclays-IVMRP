@@ -3,6 +3,7 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Moon, Sun, LogOut, Search } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { NAV_SECTIONS } from '../auth/roles';
+import { AiAssistantOverlay } from './AiAssistantOverlay';
 
 export function AppShell() {
   const { user, theme, toggleTheme, logout } = useAuth();
@@ -37,8 +38,8 @@ export function AppShell() {
 
       <header className="command-bar">
         <div className="command-bar-inner">
-          <div className="row-gap" style={{ gap: 18 }}>
-            <Link to="/" className="brand" style={{ color: 'inherit' }}>
+          <div className="row-gap" style={{ gap: 12, minWidth: 0, flex: 1 }}>
+            <Link to="/" className="brand" style={{ color: 'inherit', flexShrink: 0 }}>
               <div className="brand-mark" aria-hidden="true">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
                   <path d="M12 2L4 5.5V11.5C4 16.8 7.4 21.6 12 23C16.6 21.6 20 16.8 20 11.5V5.5L12 2Z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
@@ -62,7 +63,7 @@ export function AppShell() {
             </nav>
           </div>
 
-          <div className="row-gap">
+          <div className="row-gap" style={{ flexWrap: 'nowrap', flexShrink: 0 }}>
             <button
               type="button"
               className="cmd-k-btn"
@@ -71,7 +72,7 @@ export function AppShell() {
             >
               <span className="row-gap" style={{ gap: 6 }}>
                 <Search size={14} aria-hidden="true" />
-                <span>Jump to section...</span>
+                <span>Search</span>
               </span>
               <kbd>⌘K</kbd>
             </button>
@@ -99,6 +100,8 @@ export function AppShell() {
       <main id="main-content" className="content" tabIndex={-1}>
         <Outlet />
       </main>
+
+      <AiAssistantOverlay />
 
       {cmdOpen && (
         <div className="drawer-backdrop" role="dialog" aria-modal="true" aria-label="Quick navigation" style={{ justifyContent: 'center', alignItems: 'flex-start', paddingTop: 90 }} onClick={() => setCmdOpen(false)}>
