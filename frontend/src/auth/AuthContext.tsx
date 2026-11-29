@@ -42,18 +42,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .finally(() => setLoading(false));
   }, []);
 
+  const _extractUser = async (res: unknown): Promise<User> => {
+    const r = res as Record<string, unknown>;
+    if (r && typeof r === 'object' && r.user && typeof r.user === 'object') {
+      return r.user as User;
+    }
+    if (r && r.role && r.username) {
+      return {
+        username: String(r.username),
+        role: r.role as User['role'],
+        team: r.team ? String(r.team) : null,
+        full_name: r.full_name ? String(r.full_name) : undefined,
+      };
+    }
+    return api.me();
+  };
+
   const login = async (username: string, password: string) => {
     const res = await api.login(username, password);
     localStorage.setItem('ivmrp_token', res.token);
-    setUser(res.user);
-    return res.user;
+    const u = await _extractUser(res);
+    setUser(u);
+    return u;
   };
 
   const signup = async (username: string, password: string, fullName?: string) => {
     const res = await api.signup(username, password, fullName);
     localStorage.setItem('ivmrp_token', res.token);
-    setUser(res.user);
-    return res.user;
+    const u = await _extractUser(res);
+    setUser(u);
+    return u;
   };
 
   const logout = async () => {

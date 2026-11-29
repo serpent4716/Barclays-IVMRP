@@ -73,6 +73,36 @@ export function AuthPage() {
             {mode === 'login' ? 'Need an account? Sign up' : 'Back to sign in'}
           </button>
         </div>
+
+        {mode === 'login' && (
+          <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--border)' }}>
+            <div className="muted" style={{ marginBottom: 8 }}>Quick Demo Login (password: <code>&lt;role&gt;123</code>):</div>
+            <div className="row-gap">
+              {(['admin', 'analyst', 'manager', 'executive', 'auditor', 'owner'] as const).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  className="btn"
+                  disabled={busy}
+                  onClick={async () => {
+                    setError('');
+                    setBusy(true);
+                    try {
+                      const u = await login(r, `${r}123`);
+                      nav(defaultPathForRole(u.role), { replace: true });
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Quick login failed');
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </form>
     </div>
   );
