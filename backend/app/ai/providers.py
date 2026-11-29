@@ -21,6 +21,11 @@ def ollama_available():
                 for m in models:
                     if m == target or m.startswith(target):
                         return True, m
+            # Prefer a general chat model over code-only models when OLLAMA_MODEL is unset
+            for preferred in ('llama3.2', 'llama3.1', 'llama3', 'mistral', 'qwen2.5', 'gemma2'):
+                for m in models:
+                    if m.startswith(preferred):
+                        return True, m
             if models:
                 return True, models[0]
             return False, 'no models found'

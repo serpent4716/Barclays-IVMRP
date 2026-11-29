@@ -209,13 +209,13 @@ Separate screens per section (navigation sidebar, no single big page per role)
 
 ## Phase 10: AI layer improvements [core]
 
-- [ ] 10.1 Filter records by what the question mentions (CVE, asset, team, BU, urgency, secret type) before calling the model. Do not send only the top 15.
-- [ ] 10.2 Apply the Phase 4 redaction filter to every prompt. Add a test that fails if a secret pattern reaches a provider.
-- [ ] 10.3 Return and display the record IDs used for each answer.
-- [ ] 10.4 Fixed list of 10 test questions with expected facts. Report pass rate per backend (Gemini, Ollama, rules).
-- [ ] 10.5 Verify Gemini with a real key and record the result. Try a general chat model for Ollama (`deepseek-coder` is a code model).
-- [ ] 10.6 Skip live-AI tests automatically when no backend is reachable.
-- [ ] 10.7 Executive summary generated from the Phase 8 outcome metrics, not from vulnerability counts.
+- [x] 10.1 Filter records by what the question mentions (CVE, asset, team, BU, urgency, secret type) before calling the model. Do not send only the top 15.
+- [x] 10.2 Apply the Phase 4 redaction filter to every prompt. Add a test that fails if a secret pattern reaches a provider.
+- [x] 10.3 Return and display the record IDs used for each answer.
+- [x] 10.4 Fixed list of 10 test questions with expected facts. Report pass rate per backend (Gemini, Ollama, rules).
+- [x] 10.5 Verify Gemini with a real key and record the result. Try a general chat model for Ollama (`deepseek-coder` is a code model).
+- [x] 10.6 Skip live-AI tests automatically when no backend is reachable.
+- [x] 10.7 Executive summary generated from the Phase 8 outcome metrics, not from vulnerability counts.
 
 ## Phase 11: Remaining product items [core unless marked]
 

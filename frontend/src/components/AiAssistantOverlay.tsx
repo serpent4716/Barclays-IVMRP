@@ -127,11 +127,19 @@ export function AiAssistantOverlay() {
           {askMut.isPending && <div className="muted">Analyzing {ctx.label} telemetry...</div>}
 
           {askMut.data && (
-            <div className="card" style={{ padding: 12, maxHeight: 220, overflowY: 'auto', borderLeft: '3px solid var(--primary)' }}>
+            <div className="card" style={{ padding: 12, maxHeight: 240, overflowY: 'auto', borderLeft: '3px solid var(--primary)' }}>
               <div className="font-mono muted" style={{ marginBottom: 4 }}>
-                {String(askMut.data.backend)} · {String(askMut.data.model)}
+                {String(askMut.data.source || askMut.data.backend)} · {String(askMut.data.model)}
               </div>
               <p style={{ margin: 0, fontSize: 13, whiteSpace: 'pre-wrap' }}>{String(askMut.data.answer)}</p>
+              {Array.isArray(askMut.data.records_used) && askMut.data.records_used.length > 0 && (
+                <div className="row-gap" style={{ marginTop: 8 }}>
+                  <span className="muted" style={{ fontSize: 11 }}>Records used:</span>
+                  {(askMut.data.records_used as string[]).slice(0, 6).map((id) => (
+                    <span key={id} className="badge badge-neutral font-mono" style={{ fontSize: 10.5 }}>{id}</span>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>

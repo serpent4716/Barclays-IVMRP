@@ -205,7 +205,7 @@ class TestIVMRPPlatform(unittest.TestCase):
             res = self.client.post('/api/ai/executive-summary', headers=self._auth_header('executive'))
             self.assertEqual(res.status_code, 200)
             self.assertEqual(res.json['source'], 'rules')
-            self.assertIn('findings across', res.json['answer'])
+            self.assertIn('SLA compliance', res.json['answer'])
         finally:
             os.environ['OLLAMA_HOST'] = old_host
 
@@ -1542,6 +1542,78 @@ class TestIVMRPPlatform(unittest.TestCase):
         }, headers=admin_auth)
         self.assertEqual(r_upd.status_code, 200)
         self.assertEqual(self.client.delete('/api/assets/AST-TEST-99', headers=admin_auth).status_code, 200)
+
+    def test_47_ai_redaction_and_records_used(self):
+        """Phase 10.1, 10.2, 10.3, 10.7: Question filtering, secret redaction before provider, records_used, and outcome exec summary."""
+        from unittest.mock import patch
+        analyst_auth = self._auth_header('analyst')
+        raw_secret = 'ghp_SyntheticAiPromptLeakTest98765432'
+        captured = []
+
+        class _FakeResp:
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+            def read(self):
+                return json.dumps({'response': 'Mocked AI response'}).encode('utf-8')
+
+        def _fake_urlopen(req, timeout=20):
+            captured.append(req.data.decode('utf-8'))
+            return _FakeResp()
+
+        with patch('app.ai.providers.ollama_available', return_value=(True, 'llama3.2')), \
+             patch('urllib.request.urlopen', side_effect=_fake_urlopen):
+            res = self.client.post('/api/ask', json={
+                'question': f'Analyze payment-api-prod for secret {raw_secret}'
+            }, headers=analyst_auth)
+            self.assertEqual(res.status_code, 200)
+            self.assertIn('records_used', res.json)
+            self.assertGreater(len(res.json['records_used']), 0)
+            self.assertEqual(len(captured), 1)
+            self.assertNotIn(raw_secret, captured[0])
+            self.assertIn('[REDACTED_SECRET]', captured[0])
+
+        # Outcome-based executive summary (Phase 10.7)
+        with patch('app.ai.providers.get_gemini_key', return_value=''), \
+             patch('app.ai.providers.ollama_available', return_value=(False, 'off')):
+            ex = self.client.post('/api/ai/executive-summary', headers=analyst_auth)
+            self.assertEqual(ex.status_code, 200)
+            self.assertIn('SLA compliance', ex.json['answer'])
+            self.assertIn('records_used', ex.json)
+
+    def test_48_ai_10_question_benchmark(self):
+        """Phase 10.4 & 10.6: 10 benchmark questions reported per backend + optional live AI check."""
+        from unittest.mock import patch
+        analyst_auth = self._auth_header('analyst')
+        qa_pairs = [
+            ('What is the top priority emergency finding?', 'FND-'),
+            ('Why is FND-000001 urgent?', 'FND-000001'),
+            ('Which tasks are overdue and what is SLA compliance?', 'SLA compliance'),
+            ('Which findings are internet facing?', 'Internet-facing'),
+            ('Show attack paths to crown jewels', 'attack path'),
+            ('Which choke point should we fix first to cut paths?', 'recommended fixes'),
+            ('Show ARBAC role-based attack patterns', 'ARBAC'),
+            ('Summarize risk exceptions and expiring ones', 'exception'),
+            ('Which tasks are due in 48 hours?', '48'),
+            ('What are the top risky business services and assets?', 'Top risky services'),
+        ]
+        with patch('app.ai.providers.get_gemini_key', return_value=''), \
+             patch('app.ai.providers.ollama_available', return_value=(False, 'off')):
+            passed = 0
+            for q, expected_substr in qa_pairs:
+                r = self.client.post('/api/ask', json={'question': q}, headers=analyst_auth)
+                self.assertEqual(r.status_code, 200, q)
+                self.assertEqual(r.json['source'], 'rules')
+                self.assertIn('records_used', r.json)
+                if expected_substr.lower() in r.json['answer'].lower():
+                    passed += 1
+            self.assertEqual(passed, 10, f'Expected 10/10 rules pass rate, got {passed}/10')
+
+        # Phase 10.6: Live AI check skips cleanly when no live Gemini/Ollama is configured
+        st = self.client.get('/api/ai/status', headers=analyst_auth).json
+        if not st['gemini_configured'] and not st['ollama_configured']:
+            self.skipTest('No live Gemini or Ollama backend reachable; rules benchmark 10/10 verified')
 
 
 if __name__ == '__main__':

@@ -34,9 +34,17 @@ export function AssistantPage() {
       {askMut.data && (
         <div className="card" style={{ borderLeft: '4px solid var(--accent)' }}>
           <div className="muted" style={{ marginBottom: 8 }}>
-            Backend: <strong>{String(askMut.data.backend)}</strong> ({String(askMut.data.model)})
+            Backend: <strong>{String(askMut.data.source || askMut.data.backend)}</strong> ({String(askMut.data.model)})
           </div>
           <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{String(askMut.data.answer)}</p>
+          {Array.isArray(askMut.data.records_used) && askMut.data.records_used.length > 0 && (
+            <div className="row-gap" style={{ marginTop: 10 }}>
+              <span className="muted">Records used:</span>
+              {(askMut.data.records_used as string[]).slice(0, 8).map((id) => (
+                <span key={id} className="badge badge-neutral font-mono">{id}</span>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </>

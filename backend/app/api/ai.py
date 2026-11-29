@@ -1,15 +1,13 @@
-"""AI assistant, finding explanation, and executive summary API routes."""
+"""AI assistant, finding explanation, and outcome-based executive summary API routes."""
 from flask import Blueprint, jsonify
-from ..ai.prompts import load_prompts, build_context, why_finding
+from ..ai.prompts import answer_with_rules, build_context, load_prompts, why_finding
 from ..ai.providers import ollama_available, ollama_host, query_ai
 from ..auth.rbac import need
 from ..core.config import get_gemini_key, get_gemini_model
 from ..core.security import rjson
 from ..db.session import get_connection
-from ..db.repository import get_assets, get_intel, get_teams, get_findings, get_tasks
-from ..graph.path_engine import compute_paths
-from ..workflow.metrics import compute_stats
-from ..workflow.sla import is_overdue
+from ..db.repository import get_findings
+from ..workflow.metrics import compute_executive_metrics
 
 bp = Blueprint('ai_api', __name__)
 
@@ -43,53 +41,20 @@ def ask():
         F = sorted(findings.values(), key=lambda f: -f['risk_score'])
         sel = next((f for f in F if f['finding_id'].lower() in q.lower()), None)
         prompts = load_prompts(conn)
-        context_json = build_context(conn, sel)
+        context_json, used_ids = build_context(conn, sel, question=q)
         prompt_text = prompts['ask'].format(context=context_json, question=q)
 
         ans, source, model, note = query_ai(prompt_text, prompts['system'])
         if ans:
-            return jsonify(answer=ans, source=source, model=model, note=note)
+            return jsonify(answer=ans, source=source, model=model, note=note, records_used=used_ids)
 
-        r_ans = None
-        q_low = q.lower()
-        if sel:
-            r_ans = why_finding(sel)
-        elif 'overdue' in q_low:
-            tasks = get_tasks(conn)
-            o = [t for t in tasks.values() if is_overdue(t, findings)]
-            r_ans = f'{len(o)} overdue: ' + ', '.join(f"{t['task_id']} ({t['fix_team']})" for t in o)
-        elif 'internet' in q_low:
-            assets = get_assets(conn)
-            r_ans = 'Internet-facing: ' + ', '.join(
-                f"{f['finding_id']} {f['asset_name']} ({f['risk_score']})"
-                for f in F if assets[f['asset_id']]['internet_exposed']
-            )
-        elif 'path' in q_low:
-            assets = get_assets(conn)
-            intel = get_intel(conn)
-            ps = compute_paths(assets, intel['relationships'])
-            r_ans = 'Attack paths: ' + '; '.join(' > '.join(assets[x]['name'] for x in p) for p in ps)
-        else:
-            t_data = get_teams(conn)
-            for tm in t_data['description']:
-                if tm in q_low or tm.split('-')[0] in q_low:
-                    r_ans = f'{tm} must fix: ' + ', '.join(
-                        f"{f['finding_id']} {f['cve_id']} [{f['urgency']}]"
-                        for f in F if f['fix_team'] == tm
-                    )
-                    break
-        if not r_ans and F and any(w in q_low for w in ('top', 'highest', 'priorit', 'first', 'emergency', 'urgent')):
-            r_ans = 'Top priority -> ' + why_finding(F[0])
-        if not r_ans:
-            for bu in {x['business_unit'] for x in F}:
-                if bu.lower() in q_low:
-                    r_ans = f'{bu}: ' + ', '.join(f"{f['finding_id']}={f['risk_score']}" for f in F if f['business_unit'] == bu)
-                    break
+        r_ans, rule_ids = answer_with_rules(conn, q, selected=sel)
         return jsonify(
-            answer=r_ans or "Try: 'top risk', 'why is FND-000001 urgent', 'overdue', 'internet facing', 'attack paths', 'what must frontend team fix', 'Finance risk'.",
+            answer=r_ans,
             source='rules',
             model='rule-engine',
-            note=note
+            note=note,
+            records_used=rule_ids or used_ids,
         )
     finally:
         conn.close()
@@ -104,16 +69,17 @@ def explain(fid):
         if not f:
             return jsonify(error='not found'), 404
         prompts = load_prompts(conn)
-        context_json = build_context(conn, f)
+        context_json, _ = build_context(conn, f, question=fid)
         prompt_text = prompts['explain'].format(context=context_json, urgency=f['urgency'], fix_team=f['fix_team'])
         ans, source, model, note = query_ai(prompt_text, prompts['system'])
         if ans:
-            return jsonify(answer=ans, source=source, model=model, note=note)
+            return jsonify(answer=ans, source=source, model=model, note=note, records_used=[fid])
         return jsonify(
             answer=why_finding(f) + ' Recommended: apply the vendor patch/fix, verify, then close the task.',
             source='rules',
             model='rule-engine',
-            note=note
+            note=note,
+            records_used=[fid],
         )
     finally:
         conn.close()
@@ -125,17 +91,30 @@ def exec_summary():
     conn = get_connection()
     try:
         prompts = load_prompts(conn)
-        context_json = build_context(conn)
+        exec_m = compute_executive_metrics(conn)
+        context_json, used_ids = build_context(conn, question='executive posture risk reduction sla mttr crown jewel')
         prompt_text = prompts['executive_summary'].format(context=context_json)
         ans, source, model, note = query_ai(prompt_text, prompts['system'])
+        top_asset_ids = [a['asset_id'] for a in exec_m['top_risky_assets'][:5]]
         if ans:
-            return jsonify(answer=ans, source=source, model=model, note=note)
-        s = compute_stats(conn)
+            return jsonify(answer=ans, source=source, model=model, note=note, records_used=top_asset_ids or used_ids)
+
+        top_svc = exec_m['top_risky_business_services'][0]['business_service'] if exec_m['top_risky_business_services'] else 'N/A'
+        ap_cnt = exec_m['attack_paths_to_crown_jewels']['count']
+        emg_mttr = exec_m['mttr_by_urgency'].get('EMERGENCY', 0)
+        summary = (
+            f"Current aggregate risk is {exec_m['current_risk']} ({exec_m['risk_reduction_pct']}% vs baseline {exec_m['baseline_risk']}), "
+            f"with {exec_m['sla_compliance_pct']}% SLA compliance and {emg_mttr}d Emergency MTTR. "
+            f"Highest-exposure business service is {top_svc}, with {ap_cnt} active attack path(s) to crown jewels and "
+            f"{exec_m['risk_accepted']['count']} accepted risk exception(s). "
+            f"Recommended action: remediate the top choke-point asset to cut crown-jewel exposure."
+        )
         return jsonify(
-            answer=f"{s['total_findings']} findings across {s['assets']} assets from {s['sources']} sources; {s['emergency_findings']} need emergency action; {s['overdue_findings']} overdue; SLA compliance {s['sla_compliance']}%.",
+            answer=summary,
             source='rules',
             model='rule-engine',
-            note=note
+            note=note,
+            records_used=top_asset_ids,
         )
     finally:
         conn.close()
