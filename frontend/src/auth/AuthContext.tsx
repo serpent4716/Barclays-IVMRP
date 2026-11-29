@@ -1,0 +1,82 @@
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import { api, User } from '../api/client';
+
+interface AuthContextValue {
+  user: User | null;
+  loading: boolean;
+  theme: 'light' | 'dark';
+  toggleTheme: () => void;
+  login: (username: string, password: string) => Promise<User>;
+  signup: (username: string, password: string, fullName?: string) => Promise<User>;
+  logout: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    const saved = localStorage.getItem('ivmrp_theme');
+    return saved === 'dark' ? 'dark' : 'light';
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('ivmrp_theme', theme);
+  }, [theme]);
+
+  useEffect(() => {
+    const tok = localStorage.getItem('ivmrp_token');
+    if (!tok) {
+      setLoading(false);
+      return;
+    }
+    api
+      .me()
+      .then((u) => setUser(u))
+      .catch(() => {
+        localStorage.removeItem('ivmrp_token');
+        setUser(null);
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  const login = async (username: string, password: string) => {
+    const res = await api.login(username, password);
+    localStorage.setItem('ivmrp_token', res.token);
+    setUser(res.user);
+    return res.user;
+  };
+
+  const signup = async (username: string, password: string, fullName?: string) => {
+    const res = await api.signup(username, password, fullName);
+    localStorage.setItem('ivmrp_token', res.token);
+    setUser(res.user);
+    return res.user;
+  };
+
+  const logout = async () => {
+    try {
+      await api.logout();
+    } catch {
+      // ignore if token already expired
+    }
+    localStorage.removeItem('ivmrp_token');
+    setUser(null);
+  };
+
+  const toggleTheme = () => setTheme((t) => (t === 'light' ? 'dark' : 'light'));
+
+  return (
+    <AuthContext.Provider value={{ user, loading, theme, toggleTheme, login, signup, logout }}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used within AuthProvider');
+  return ctx;
+}

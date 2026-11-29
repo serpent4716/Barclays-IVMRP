@@ -10,6 +10,7 @@ from .tasks import bp as tasks_bp
 from .exceptions import bp as exceptions_bp
 from .metrics import bp as metrics_bp
 from .ai import bp as ai_bp
+from .openapi import bp as openapi_bp
 
 
 def register_blueprints(app):
@@ -25,5 +26,6 @@ def register_blueprints(app):
         exceptions_bp,
         metrics_bp,
         ai_bp,
+        openapi_bp,
     ):
         app.register_blueprint(bp)

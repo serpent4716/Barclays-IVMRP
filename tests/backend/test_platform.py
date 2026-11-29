@@ -1523,6 +1523,26 @@ class TestIVMRPPlatform(unittest.TestCase):
         scores = [r['priority_score'] for r in recs]
         self.assertEqual(scores, sorted(scores, reverse=True))
 
+    def test_46_openapi_and_asset_crud(self):
+        """Phase 9.1 & 9.7: OpenAPI 3.0.3 spec endpoint and asset edit/delete CRUD."""
+        admin_auth = self._auth_header('admin')
+        spec = self.client.get('/api/v1/openapi.json')
+        self.assertEqual(spec.status_code, 200)
+        self.assertEqual(spec.json['openapi'], '3.0.3')
+        self.assertIn('/api/findings', spec.json['paths'])
+
+        r_add = self.client.post('/api/assets', json={
+            'asset_id': 'AST-TEST-99', 'name': 'temp-node-99', 'asset_type': 'vm',
+            'business_service': 'Test', 'business_unit': 'QA', 'owner': 'qa', 'criticality': 'low',
+        }, headers=admin_auth)
+        self.assertEqual(r_add.status_code, 201)
+        r_upd = self.client.put('/api/assets/AST-TEST-99', json={
+            'name': 'temp-node-99-v2', 'asset_type': 'vm', 'business_service': 'Test',
+            'business_unit': 'QA', 'owner': 'qa', 'criticality': 'medium',
+        }, headers=admin_auth)
+        self.assertEqual(r_upd.status_code, 200)
+        self.assertEqual(self.client.delete('/api/assets/AST-TEST-99', headers=admin_auth).status_code, 200)
+
 
 if __name__ == '__main__':
     unittest.main()

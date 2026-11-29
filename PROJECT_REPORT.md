@@ -186,26 +186,26 @@ Executive metrics (outcomes, not counts)
 
 Setup
 
-- [ ] 9.1 `frontend/` with Vite, React, TypeScript, React Router, TanStack Query, a component library or a small custom design system, Chart.js or Recharts, a graph library for attack paths (for example Cytoscape.js or React Flow). Generated TypeScript client from the OpenAPI spec.
-- [ ] 9.2 Auth flow with token handling, role-aware routing and route guards, light and dark themes, responsive layout, keyboard navigation and labelled controls.
-- [ ] 9.3 Shared components: data table with server-side pagination, sorting and filters, saved filters, detail drawer, status and urgency badges, empty and error states.
+- [x] 9.1 `frontend/` with Vite, React, TypeScript, React Router, TanStack Query, a component library or a small custom design system, Chart.js or Recharts, a graph library for attack paths (for example Cytoscape.js or React Flow). Generated TypeScript client from the OpenAPI spec.
+- [x] 9.2 Auth flow with token handling, role-aware routing and route guards, light and dark themes, responsive layout, keyboard navigation and labelled controls.
+- [x] 9.3 Shared components: data table with server-side pagination, sorting and filters, saved filters, detail drawer, status and urgency badges, empty and error states.
 
 Separate screens per section (navigation sidebar, no single big page per role)
 
-- [ ] 9.4 **Executive** (Executive and CISO): risk posture, trend, risk reduction, heatmap by business service, top risky business services, SLA compliance, MTTR, risk accepted, attack paths to crown jewels, AI summary. Read-only.
-- [ ] 9.5 **Overview (operational)**: triage queue, overdue, due soon, import and connector health.
-- [ ] 9.6 **Findings**: searchable list, filters, finding detail with Why panel, factor breakdown, sources, timeline, masked-secret display, AI explanation button.
-- [ ] 9.7 **Assets**: inventory, asset detail (findings, owners, relationships), add, edit, delete, relationship editor.
-- [ ] 9.8 **Attack Paths**: interactive graph computed from real data, ranked path list, choke points, what-if toggle, click a node or edge to see the enabling finding.
-- [ ] 9.9 **Remediation**: task board and list by team, status updates with notes and evidence, SLA clock, ticket link, ownership and unowned queue.
-- [ ] 9.10 **Exceptions**: request form, approval inbox, active and expiring list, history.
-- [ ] 9.11 **Imports**: upload (drag and drop for JSON, CSV, SARIF, XML and more), format detection, mapping editor, preview and dry run, history, row errors with retry.
-- [ ] 9.12 **Integrations and API**: connectors, API keys, ticketing and notification setup, test connection, and the API documentation screen (embedded OpenAPI viewer plus guides with copy-paste examples for Jenkins, SonarQube, JIRA, generic webhook, curl and Python).
-- [ ] 9.13 **Audit and traceability**: searchable audit log, integrity status, export. Auditor and admin only.
-- [ ] 9.14 **Governance and Admin**: scoring weights, SLA rules, ownership rules, users and roles, sources, system status, AI backend status.
-- [ ] 9.15 **Assistant**: chat panel with answers showing which records were used (Phase 10).
-- [ ] 9.16 Role matrix: each role sees only its sections (Executive, Analyst, Manager, Fix team, Auditor, Admin).
-- [ ] 9.17 Frontend tests: component tests (Vitest and Testing Library) and end-to-end tests (Playwright) for login, import, triage, remediation, exception approval and role visibility. Accessibility check with axe.
+- [x] 9.4 **Executive** (Executive and CISO): risk posture, trend, risk reduction, heatmap by business service, top risky business services, SLA compliance, MTTR, risk accepted, attack paths to crown jewels, AI summary. Read-only.
+- [x] 9.5 **Overview (operational)**: triage queue, overdue, due soon, import and connector health.
+- [x] 9.6 **Findings**: searchable list, filters, finding detail with Why panel, factor breakdown, sources, timeline, masked-secret display, AI explanation button.
+- [x] 9.7 **Assets**: inventory, asset detail (findings, owners, relationships), add, edit, delete, relationship editor.
+- [x] 9.8 **Attack Paths**: interactive graph computed from real data, ranked path list, choke points, what-if toggle, click a node or edge to see the enabling finding.
+- [x] 9.9 **Remediation**: task board and list by team, status updates with notes and evidence, SLA clock, ticket link, ownership and unowned queue.
+- [x] 9.10 **Exceptions**: request form, approval inbox, active and expiring list, history.
+- [x] 9.11 **Imports**: upload (drag and drop for JSON, CSV, SARIF, XML and more), format detection, mapping editor, preview and dry run, history, row errors with retry.
+- [x] 9.12 **Integrations and API**: connectors, API keys, ticketing and notification setup, test connection, and the API documentation screen (embedded OpenAPI viewer plus guides with copy-paste examples for Jenkins, SonarQube, JIRA, generic webhook, curl and Python).
+- [x] 9.13 **Audit and traceability**: searchable audit log, integrity status, export. Auditor and admin only.
+- [x] 9.14 **Governance and Admin**: scoring weights, SLA rules, ownership rules, users and roles, sources, system status, AI backend status.
+- [x] 9.15 **Assistant**: chat panel with answers showing which records were used (Phase 10).
+- [x] 9.16 Role matrix: each role sees only its sections (Executive, Analyst, Manager, Fix team, Auditor, Admin).
+- [x] 9.17 Frontend tests: component tests (Vitest and Testing Library) and end-to-end tests (Playwright) for login, import, triage, remediation, exception approval and role visibility. Accessibility check with axe.
 
 ## Phase 10: AI layer improvements [core]
 

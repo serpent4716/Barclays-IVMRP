@@ -33,3 +33,37 @@ def add_asset():
         conn.close()
     audit_event('asset_registered', a['asset_id'])
     return jsonify(a), 201
+
+
+@bp.put('/api/assets/<asset_id>')
+@need('admin')
+def update_asset(asset_id):
+    a = rjson()
+    a['asset_id'] = asset_id
+    a.setdefault('aliases', [])
+    if not a.get('name'):
+        return jsonify(error='name required'), 400
+    conn = get_connection()
+    try:
+        insert_asset(conn, a)
+    finally:
+        conn.close()
+    audit_event('asset_updated', asset_id)
+    return jsonify(a)
+
+
+@bp.delete('/api/assets/<asset_id>')
+@need('admin')
+def delete_asset(asset_id):
+    from ..db.models import Asset
+    conn = get_connection()
+    try:
+        row = conn.get(Asset, asset_id)
+        if not row:
+            return jsonify(error='asset not found'), 404
+        conn.delete(row)
+        conn.commit()
+    finally:
+        conn.close()
+    audit_event('asset_deleted', asset_id)
+    return jsonify(status='deleted', asset_id=asset_id)

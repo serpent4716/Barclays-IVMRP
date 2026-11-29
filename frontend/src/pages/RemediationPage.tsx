@@ -1,0 +1,103 @@
+import React, { useState } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { api, TaskItem } from '../api/client';
+import { DataTable } from '../components/DataTable';
+import { StatusBadge, UrgencyBadge } from '../components/Badges';
+import { ErrorState } from '../components/States';
+
+export function RemediationPage() {
+  const qc = useQueryClient();
+  const tasksQ = useQuery({ queryKey: ['tasks'], queryFn: api.getTasks });
+  const unownedQ = useQuery({ queryKey: ['unowned'], queryFn: api.getUnownedFindings });
+
+  const [tid, setTid] = useState('');
+  const [status, setStatus] = useState('IN_PROGRESS');
+  const [note, setNote] = useState('');
+  const [evidence, setEvidence] = useState('');
+  const [errMsg, setErrMsg] = useState('');
+
+  const updateMut = useMutation({
+    mutationFn: () => api.updateTask(tid, { status, note, evidence_link: evidence || undefined }),
+    onSuccess: () => { setErrMsg(''); setNote(''); setEvidence(''); qc.invalidateQueries({ queryKey: ['tasks'] }); },
+    onError: (e) => setErrMsg(e instanceof Error ? e.message : 'Update failed'),
+  });
+
+  const ticketMut = useMutation({
+    mutationFn: (taskId: string) => api.createTicketForTask(taskId, 'jira'),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['tasks'] }),
+  });
+
+  if (tasksQ.isLoading) return <div className="card">Loading remediation queue...</div>;
+  if (tasksQ.error) return <ErrorState message={tasksQ.error.message} onRetry={tasksQ.refetch} />;
+
+  return (
+    <>
+      <div className="page-header">
+        <div>
+          <h1>Remediation Tracking</h1>
+          <p className="page-sub">State-machine enforced task workflow, evidence notes, SLA clocks, and unowned queue</p>
+        </div>
+      </div>
+
+      <form className="card" onSubmit={(e: React.FormEvent) => { e.preventDefault(); updateMut.mutate(); }}>
+        <h2>Update Task Status &amp; Evidence</h2>
+        {errMsg && <p role="alert" style={{ color: 'var(--danger)' }}>{errMsg}</p>}
+        <div className="row-gap">
+          <input className="input" style={{ maxWidth: 140 }} placeholder="TASK-0001" value={tid} onChange={(e) => setTid(e.target.value)} required />
+          <select className="select" style={{ maxWidth: 180 }} value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Target status">
+            <option value="IN_PROGRESS">IN_PROGRESS</option>
+            <option value="REMEDIATED">REMEDIATED</option>
+            <option value="VERIFIED">VERIFIED</option>
+            <option value="CLOSED">CLOSED</option>
+          </select>
+          <input className="input" style={{ flex: 1 }} placeholder="Remediation note" value={note} onChange={(e) => setNote(e.target.value)} />
+          <input className="input" style={{ flex: 1 }} placeholder="Evidence URL (optional)" value={evidence} onChange={(e) => setEvidence(e.target.value)} />
+          <button className="btn btn-primary" type="submit">Update Task</button>
+        </div>
+      </form>
+
+      <div className="card">
+        <h2>Task Queue</h2>
+        <DataTable
+          rows={(tasksQ.data || []) as unknown as Array<Record<string, unknown>>}
+          storageKey="tasks_tbl"
+          columns={[
+            { key: 'task_id', label: 'Task' },
+            { key: 'cve_id', label: 'CVE / ID' },
+            { key: 'asset_name', label: 'Asset' },
+            { key: 'fix_team', label: 'Team' },
+            { key: 'urgency', label: 'Urgency', render: (r) => <UrgencyBadge urgency={String(r.urgency)} /> },
+            { key: 'status', label: 'Status', render: (r) => <StatusBadge status={String(r.status)} /> },
+            { key: 'due_date', label: 'Due Date' },
+            {
+              key: 'ticket_key',
+              label: 'Ticket',
+              render: (r) => {
+                const t = r as unknown as TaskItem;
+                return t.ticket_key ? <code>{t.ticket_key}</code> : (
+                  <button type="button" className="btn" onClick={() => ticketMut.mutate(t.task_id)}>Create Ticket</button>
+                );
+              },
+            },
+          ]}
+        />
+      </div>
+
+      {unownedQ.data && unownedQ.data.count > 0 && (
+        <div className="card">
+          <h2>Unowned Findings Queue ({unownedQ.data.count})</h2>
+          <DataTable
+            rows={unownedQ.data.findings as unknown as Array<Record<string, unknown>>}
+            storageKey="unowned_tbl"
+            columns={[
+              { key: 'finding_id', label: 'Finding' },
+              { key: 'cve_id', label: 'CVE' },
+              { key: 'asset_name', label: 'Asset' },
+              { key: 'business_unit', label: 'BU' },
+            ]}
+          />
+        </div>
+      )}
+    </>
+  );
+}

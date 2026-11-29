@@ -1,0 +1,135 @@
+import { useState } from 'react';
+import { useQuery, useMutation } from '@tanstack/react-query';
+import { api, Finding } from '../api/client';
+import { DataTable } from '../components/DataTable';
+import { DetailDrawer } from '../components/DetailDrawer';
+import { StatusBadge, UrgencyBadge } from '../components/Badges';
+import { ErrorState } from '../components/States';
+
+export function FindingsPage() {
+  const [selected, setSelected] = useState<Finding | null>(null);
+  const { data, isLoading, error, refetch } = useQuery({ queryKey: ['findings'], queryFn: api.getFindings });
+
+  const detailQ = useQuery({
+    queryKey: ['finding-detail', selected?.finding_id],
+    queryFn: () => api.getFindingDetail(selected!.finding_id),
+    enabled: Boolean(selected),
+  });
+  const whyQ = useQuery({
+    queryKey: ['finding-why', selected?.finding_id],
+    queryFn: () => api.getFindingWhy(selected!.finding_id),
+    enabled: Boolean(selected),
+  });
+  const timelineQ = useQuery({
+    queryKey: ['finding-timeline', selected?.finding_id],
+    queryFn: () => api.getFindingTimeline(selected!.finding_id),
+    enabled: Boolean(selected),
+  });
+  const explainMut = useMutation({ mutationFn: (fid: string) => api.explainFinding(fid) });
+
+  if (isLoading) return <div className="card">Loading findings...</div>;
+  if (error || !data) return <ErrorState message={error instanceof Error ? error.message : 'Failed to load findings'} onRetry={refetch} />;
+
+  const detail = detailQ.data as Record<string, unknown> | undefined;
+  const why = whyQ.data as Record<string, Record<string, unknown>> | undefined;
+  const secretMeta = (detail?.secret_metadata || selected?.secret_metadata) as Finding['secret_metadata'];
+
+  return (
+    <>
+      <div className="page-header">
+        <div>
+          <h1>Findings</h1>
+          <p className="page-sub">Prioritized CVEs and masked secret exposures with deterministic Why breakdown</p>
+        </div>
+      </div>
+
+      <div className="card">
+        <DataTable
+          rows={data as unknown as Array<Record<string, unknown>>}
+          storageKey="findings_main"
+          onRowClick={(r) => { explainMut.reset(); setSelected(r as unknown as Finding); }}
+          columns={[
+            { key: 'finding_id', label: 'ID' },
+            { key: 'cve_id', label: 'CVE / Secret' },
+            { key: 'asset_name', label: 'Asset' },
+            { key: 'risk_score', label: 'Score', render: (r) => <strong>{String(r.risk_score)}/100</strong> },
+            { key: 'urgency', label: 'Urgency', render: (r) => <UrgencyBadge urgency={String(r.urgency)} /> },
+            { key: 'fix_team', label: 'Fix Team' },
+            { key: 'status', label: 'Status', render: (r) => <StatusBadge status={String(r.status)} /> },
+          ]}
+        />
+      </div>
+
+      <DetailDrawer
+        open={Boolean(selected)}
+        title={selected ? `${selected.finding_id} · ${selected.cve_id}` : ''}
+        onClose={() => setSelected(null)}
+      >
+        {selected && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div className="row-gap">
+              <UrgencyBadge urgency={selected.urgency} />
+              <StatusBadge status={selected.status} />
+              <span>Score: <strong>{selected.risk_score}/100</strong></span>
+            </div>
+            <p style={{ margin: 0 }}>{selected.title}</p>
+
+            {secretMeta && (
+              <div className="card" style={{ borderLeft: '4px solid var(--danger)' }}>
+                <strong>Secret Exposure:</strong> <code>{secretMeta.masked_value}</code>{' '}
+                <span className="muted">({secretMeta.policy_label})</span>
+                <div className="muted" style={{ marginTop: 6 }}>
+                  Type: {secretMeta.secret_type} · Detector: {secretMeta.detector} · Validity: {secretMeta.validity} · Exposure: {secretMeta.exposure}
+                </div>
+              </div>
+            )}
+
+            {why && (
+              <div className="card">
+                <h3>Why Panel (Deterministic Rules)</h3>
+                <div className="muted">Ownership: {String(why.ownership?.reason || selected.fix_reason || '')}</div>
+                <div className="muted">SLA Category: {String(why.sla?.sla_category || selected.urgency)} · Due: {String(why.sla?.due_date || '-')}</div>
+                <div className="muted">Attack Paths: {((why.attack_paths?.paths_through_asset as string[]) || []).length} path(s)</div>
+              </div>
+            )}
+
+            {Array.isArray(detail?.risk_factors) && (
+              <div className="card">
+                <h3>Risk Factor Breakdown</h3>
+                {(detail!.risk_factors as Array<Record<string, unknown>>).map((rf, i) => (
+                  <div key={i} className="row-gap" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
+                    <span>{String(rf.factor)}: <strong>{String(rf.value)}</strong></span>
+                    <span className="muted">+{String(rf.points)} / {String(rf.max_points)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div>
+              <button type="button" className="btn btn-primary" onClick={() => explainMut.mutate(selected.finding_id)} disabled={explainMut.isPending}>
+                {explainMut.isPending ? 'Explaining...' : 'Explain with AI'}
+              </button>
+              {explainMut.data && (
+                <div className="card" style={{ marginTop: 10 }}>
+                  <strong>AI Explanation ({explainMut.data.backend}):</strong>
+                  <p style={{ margin: '6px 0 0' }}>{explainMut.data.answer}</p>
+                </div>
+              )}
+            </div>
+
+            {timelineQ.data && (
+              <div className="card">
+                <h3>Chronological Timeline</h3>
+                {timelineQ.data.timeline.map((ev, idx) => (
+                  <div key={idx} className="muted" style={{ marginBottom: 6 }}>
+                    [{String(ev.ts)}] <strong>{String(ev.event_type)}</strong> by {String(ev.actor)}: {String(ev.reason || '')}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </DetailDrawer>
+    </>
+  );
+}
