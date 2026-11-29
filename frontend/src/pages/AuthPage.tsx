@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, Info, Moon, Sun } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { defaultPathForRole } from '../auth/roles';
@@ -7,7 +7,14 @@ import { defaultPathForRole } from '../auth/roles';
 export function AuthPage() {
   const { login, signup, theme, toggleTheme } = useAuth();
   const nav = useNavigate();
-  const [mode, setMode] = useState<'login' | 'signup'>('login');
+  const [searchParams] = useSearchParams();
+  const [mode, setMode] = useState<'login' | 'signup'>(
+    searchParams.get('mode') === 'signup' ? 'signup' : 'login'
+  );
+
+  useEffect(() => {
+    setMode(searchParams.get('mode') === 'signup' ? 'signup' : 'login');
+  }, [searchParams]);
   const [username, setUsername] = useState('analyst');
   const [password, setPassword] = useState('analyst123');
   const [showPwd, setShowPwd] = useState(false);
@@ -34,7 +41,7 @@ export function AuthPage() {
   return (
     <div className="auth-page obsidian-grid">
       <header className="auth-topbar">
-        <div className="brand">
+        <Link to="/" className="brand" style={{ color: 'inherit' }}>
           <div className="brand-mark" aria-hidden="true">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
               <path d="M12 2L4 5.5V11.5C4 16.8 7.4 21.6 12 23C16.6 21.6 20 16.8 20 11.5V5.5L12 2Z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
@@ -42,15 +49,20 @@ export function AuthPage() {
             </svg>
           </div>
           <span className="brand-title">IVMRP</span>
+        </Link>
+        <div className="row-gap">
+          <Link to="/" className="btn btn-sm">
+            Home
+          </Link>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
+            onClick={toggleTheme}
+          >
+            {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+          </button>
         </div>
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
-          onClick={toggleTheme}
-        >
-          {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
-        </button>
       </header>
 
       <main className="auth-wrap">

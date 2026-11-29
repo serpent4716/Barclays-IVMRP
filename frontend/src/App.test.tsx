@@ -140,4 +140,27 @@ describe('Phase 9 React Frontend', () => {
     await user.click(screen.getByRole('button', { name: 'Preview / Dry Run' }));
     await waitFor(() => expect(screen.getByText(/Detected format:/)).toBeInTheDocument());
   });
+
+  it('renders landing page at /, navigates to /login, and returns to / on sign out', async () => {
+    const user = userEvent.setup();
+    const { container } = renderAt('/', {
+      '/api/login': { token: 'jwt-123', user: { username: 'analyst', role: 'analyst' } },
+      '/api/logout': { ok: true },
+      '/api/v1/metrics/queues': { counts: { awaiting_triage: 1, unowned: 0, due_in_48h: 0, pending_verification: 0 }, due_in_48h: [] },
+      '/api/v1/metrics/health': { connectors: [] },
+    });
+
+    expect(screen.getByText('Core Platform Capabilities')).toBeInTheDocument();
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+
+    await user.click(screen.getByRole('link', { name: /Sign In to Workspace/i }));
+    await waitFor(() => expect(screen.getByText('Sign in to IVMRP')).toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: 'Sign In to Workspace' }));
+    await waitFor(() => expect(screen.getByText('Operational Overview')).toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(screen.getByText('Core Platform Capabilities')).toBeInTheDocument());
+  });
 });

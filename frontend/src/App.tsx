@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { canAccessSection, defaultPathForRole, SectionId } from './auth/roles';
 import { AppShell } from './components/AppShell';
+import { LandingPage } from './pages/LandingPage';
 import { AuthPage } from './pages/AuthPage';
 import { ExecutivePage } from './pages/ExecutivePage';
 import { OverviewPage } from './pages/OverviewPage';
@@ -23,26 +24,33 @@ const queryClient = new QueryClient();
 function Guard({ section, children }: { section: SectionId; children: React.ReactNode }) {
   const { user, loading } = useAuth();
   if (loading) return <div className="card">Loading session...</div>;
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) return <Navigate to="/" replace />;
   if (!canAccessSection(user.role, section)) {
     return <Navigate to={defaultPathForRole(user.role)} replace />;
   }
   return <>{children}</>;
 }
 
-function HomeRedirect() {
+function ProtectedShell() {
   const { user, loading } = useAuth();
-  if (loading) return <div className="card">Loading...</div>;
-  if (!user) return <Navigate to="/login" replace />;
-  return <Navigate to={defaultPathForRole(user.role)} replace />;
+  if (loading) {
+    return (
+      <div className="content">
+        <div className="card">Loading session...</div>
+      </div>
+    );
+  }
+  if (!user) return <Navigate to="/" replace />;
+  return <AppShell />;
 }
 
 export function AppRoutes() {
   return (
     <Routes>
+      <Route path="/" element={<LandingPage />} />
+      <Route path="/index.html" element={<Navigate to="/" replace />} />
       <Route path="/login" element={<AuthPage />} />
-      <Route path="/" element={<AppShell />}>
-        <Route index element={<HomeRedirect />} />
+      <Route element={<ProtectedShell />}>
         <Route path="executive" element={<Guard section="executive"><ExecutivePage /></Guard>} />
         <Route path="overview" element={<Guard section="overview"><OverviewPage /></Guard>} />
         <Route path="findings" element={<Guard section="findings"><FindingsPage /></Guard>} />
@@ -56,7 +64,7 @@ export function AppRoutes() {
         <Route path="governance" element={<Guard section="governance"><GovernancePage /></Guard>} />
         <Route path="assistant" element={<Guard section="assistant"><AssistantPage /></Guard>} />
       </Route>
-      <Route path="*" element={<HomeRedirect />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 }

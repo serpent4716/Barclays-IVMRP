@@ -90,7 +90,16 @@ export function AppShell() {
               {user.role}
             </span>
 
-            <button type="button" className="icon-btn" onClick={logout} aria-label="Sign out" title="Sign out">
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={async () => {
+                await logout();
+                nav('/', { replace: true });
+              }}
+              aria-label="Sign out"
+              title="Sign out"
+            >
               <LogOut size={16} />
             </button>
           </div>
