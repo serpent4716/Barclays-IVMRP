@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Moon, Sun, LogOut, Search } from 'lucide-react';
+import { LogOut, Search } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { NAV_SECTIONS } from '../auth/roles';
 import { AiAssistantOverlay } from './AiAssistantOverlay';
 
 export function AppShell() {
-  const { user, theme, toggleTheme, logout } = useAuth();
+  const { user, logout } = useAuth();
   const loc = useLocation();
   const nav = useNavigate();
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -75,15 +75,6 @@ export function AppShell() {
                 <span>Search</span>
               </span>
               <kbd>⌘K</kbd>
-            </button>
-
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
-              onClick={toggleTheme}
-            >
-              {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
             </button>
 
             <span className="role-pill" title={`Signed in as ${user.username}`}>

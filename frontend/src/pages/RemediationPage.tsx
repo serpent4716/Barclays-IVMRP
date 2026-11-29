@@ -4,6 +4,7 @@ import { api, TaskItem } from '../api/client';
 import { DataTable } from '../components/DataTable';
 import { StatusBadge, UrgencyBadge } from '../components/Badges';
 import { ErrorState } from '../components/States';
+import { Bar, Doughnut, PALETTE, URGENCY_COLORS, countBy } from '../components/Charts';
 
 export function RemediationPage() {
   const qc = useQueryClient();
@@ -30,6 +31,10 @@ export function RemediationPage() {
   if (tasksQ.isLoading) return <div className="card">Loading remediation queue...</div>;
   if (tasksQ.error) return <ErrorState message={tasksQ.error.message} onRetry={tasksQ.refetch} />;
 
+  const taskRows = (tasksQ.data || []) as unknown as Array<Record<string, unknown>>;
+  const statusDist = countBy(taskRows, 'status', 'OPEN');
+  const urgDist = countBy(taskRows, 'urgency', 'MEDIUM');
+
   return (
     <>
       <div className="page-header">
@@ -38,6 +43,48 @@ export function RemediationPage() {
           <p className="page-sub">State-machine enforced task workflow, evidence notes, SLA clocks, and unowned queue</p>
         </div>
       </div>
+
+      {taskRows.length > 0 && (
+        <div className="grid grid-2">
+          <div className="card">
+            <h2>Tasks by Workflow Status</h2>
+            <div style={{ maxHeight: 210 }}>
+              <Bar
+                data={{
+                  labels: statusDist.labels,
+                  datasets: [
+                    {
+                      label: 'Tasks',
+                      data: statusDist.values,
+                      backgroundColor: '#10b981',
+                      borderRadius: 6,
+                    },
+                  ],
+                }}
+                options={{ maintainAspectRatio: false, plugins: { legend: { display: false } } }}
+              />
+            </div>
+          </div>
+          <div className="card">
+            <h2>Tasks by Urgency</h2>
+            <div style={{ maxHeight: 210, display: 'flex', justifyContent: 'center' }}>
+              <Doughnut
+                data={{
+                  labels: urgDist.labels,
+                  datasets: [
+                    {
+                      data: urgDist.values,
+                      backgroundColor: urgDist.labels.map((l, i) => URGENCY_COLORS[l] || PALETTE[i % PALETTE.length]),
+                      borderWidth: 0,
+                    },
+                  ],
+                }}
+                options={{ maintainAspectRatio: false, plugins: { legend: { position: 'right' } } }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       <form className="card" onSubmit={(e: React.FormEvent) => { e.preventDefault(); updateMut.mutate(); }}>
         <h2>Update Task Status &amp; Evidence</h2>

@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Eye, EyeOff, Info, Moon, Sun } from 'lucide-react';
+import { Eye, EyeOff, Info } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { defaultPathForRole } from '../auth/roles';
 
 export function AuthPage() {
-  const { login, signup, theme, toggleTheme } = useAuth();
+  const { login, signup } = useAuth();
   const nav = useNavigate();
   const [searchParams] = useSearchParams();
   const [mode, setMode] = useState<'login' | 'signup'>(
@@ -54,14 +54,6 @@ export function AuthPage() {
           <Link to="/" className="btn btn-sm">
             Home
           </Link>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
-            onClick={toggleTheme}
-          >
-            {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
-          </button>
         </div>
       </header>
 

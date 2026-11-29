@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, Asset } from '../api/client';
 import { DataTable } from '../components/DataTable';
 import { ErrorState } from '../components/States';
+import { Bar, Doughnut, PALETTE, countBy } from '../components/Charts';
 
 export function AssetsPage() {
   const qc = useQueryClient();
@@ -34,6 +35,10 @@ export function AssetsPage() {
   if (assetsQ.isLoading) return <div className="card">Loading assets...</div>;
   if (assetsQ.error) return <ErrorState message={assetsQ.error.message} onRetry={assetsQ.refetch} />;
 
+  const assetRows = (assetsQ.data || []) as unknown as Array<Record<string, unknown>>;
+  const envDist = countBy(assetRows, 'environment', 'prod');
+  const buDist = countBy(assetRows, 'business_unit', 'Core');
+
   return (
     <>
       <div className="page-header">
@@ -42,6 +47,48 @@ export function AssetsPage() {
           <p className="page-sub">Manage asset inventory and directed dependency / trust relationships</p>
         </div>
       </div>
+
+      {assetRows.length > 0 && (
+        <div className="grid grid-2">
+          <div className="card">
+            <h2>Assets by Environment</h2>
+            <div style={{ maxHeight: 210, display: 'flex', justifyContent: 'center' }}>
+              <Doughnut
+                data={{
+                  labels: envDist.labels,
+                  datasets: [
+                    {
+                      data: envDist.values,
+                      backgroundColor: envDist.labels.map((_, i) => PALETTE[i % PALETTE.length]),
+                      borderWidth: 0,
+                    },
+                  ],
+                }}
+                options={{ maintainAspectRatio: false, plugins: { legend: { position: 'right' } } }}
+              />
+            </div>
+          </div>
+          <div className="card">
+            <h2>Assets by Business Unit</h2>
+            <div style={{ maxHeight: 210 }}>
+              <Bar
+                data={{
+                  labels: buDist.labels,
+                  datasets: [
+                    {
+                      label: 'Assets',
+                      data: buDist.values,
+                      backgroundColor: '#3b82f6',
+                      borderRadius: 6,
+                    },
+                  ],
+                }}
+                options={{ maintainAspectRatio: false, plugins: { legend: { display: false } } }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-2">
         <form className="card" onSubmit={(e: React.FormEvent) => { e.preventDefault(); addAssetMut.mutate(); }}>

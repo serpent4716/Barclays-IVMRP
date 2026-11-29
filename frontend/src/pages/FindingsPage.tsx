@@ -5,6 +5,7 @@ import { DataTable } from '../components/DataTable';
 import { DetailDrawer } from '../components/DetailDrawer';
 import { StatusBadge, UrgencyBadge } from '../components/Badges';
 import { ErrorState } from '../components/States';
+import { Bar, Doughnut, PALETTE, URGENCY_COLORS, countBy } from '../components/Charts';
 
 export function FindingsPage() {
   const [selected, setSelected] = useState<Finding | null>(null);
@@ -33,6 +34,9 @@ export function FindingsPage() {
   const detail = detailQ.data as Record<string, unknown> | undefined;
   const why = whyQ.data as Record<string, Record<string, unknown>> | undefined;
   const secretMeta = (detail?.secret_metadata || selected?.secret_metadata) as Finding['secret_metadata'];
+  const findingRows = data as unknown as Array<Record<string, unknown>>;
+  const urgDist = countBy(findingRows, 'urgency', 'UNKNOWN');
+  const topFindings = [...data].sort((a, b) => b.risk_score - a.risk_score).slice(0, 6);
 
   return (
     <>
@@ -42,6 +46,48 @@ export function FindingsPage() {
           <p className="page-sub">Prioritized CVEs and masked secret exposures with deterministic Why breakdown</p>
         </div>
       </div>
+
+      {data.length > 0 && (
+        <div className="grid grid-2">
+          <div className="card">
+            <h2>Findings by Urgency</h2>
+            <div style={{ maxHeight: 210, display: 'flex', justifyContent: 'center' }}>
+              <Doughnut
+                data={{
+                  labels: urgDist.labels,
+                  datasets: [
+                    {
+                      data: urgDist.values,
+                      backgroundColor: urgDist.labels.map((l, i) => URGENCY_COLORS[l] || PALETTE[i % PALETTE.length]),
+                      borderWidth: 0,
+                    },
+                  ],
+                }}
+                options={{ maintainAspectRatio: false, plugins: { legend: { position: 'right' } } }}
+              />
+            </div>
+          </div>
+          <div className="card">
+            <h2>Highest Risk Findings</h2>
+            <div style={{ maxHeight: 210 }}>
+              <Bar
+                data={{
+                  labels: topFindings.map((f) => `${f.cve_id} (${f.asset_name})`),
+                  datasets: [
+                    {
+                      label: 'Risk Score',
+                      data: topFindings.map((f) => f.risk_score),
+                      backgroundColor: '#ef4444',
+                      borderRadius: 6,
+                    },
+                  ],
+                }}
+                options={{ maintainAspectRatio: false, indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { max: 100 } } }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="card">
         <DataTable

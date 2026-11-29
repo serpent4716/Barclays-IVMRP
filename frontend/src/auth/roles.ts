@@ -22,8 +22,8 @@ export interface NavSection {
 }
 
 export const NAV_SECTIONS: NavSection[] = [
-  { id: 'executive', path: '/executive', label: 'Executive', roles: ['executive', 'manager', 'admin'] },
   { id: 'overview', path: '/overview', label: 'Overview', roles: ['analyst', 'manager', 'admin'] },
+  { id: 'executive', path: '/executive', label: 'Executive', roles: ['executive', 'manager', 'admin'] },
   { id: 'findings', path: '/findings', label: 'Findings', roles: ['executive', 'analyst', 'manager', 'owner', 'auditor', 'admin'] },
   { id: 'assets', path: '/assets', label: 'Assets', roles: ['analyst', 'manager', 'auditor', 'admin'] },
   { id: 'attack-paths', path: '/attack-paths', label: 'Attack Paths', roles: ['executive', 'analyst', 'manager', 'admin'] },

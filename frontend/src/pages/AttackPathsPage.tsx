@@ -1,67 +1,201 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
-import { ReactFlow, Background, Controls, Node, Edge } from '@xyflow/react';
+import { ReactFlow, Background, Controls, Node, Edge, MarkerType } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { ArrowRight } from 'lucide-react';
 import { api } from '../api/client';
 import { ErrorState } from '../components/States';
 import { DataTable } from '../components/DataTable';
+import { Bar } from '../components/Charts';
+
+interface HopDetail {
+  source: string;
+  target: string;
+  edge_type?: string;
+  enabling_cve?: string;
+  enabling_finding_id?: string;
+}
+
+interface AttackPathItem extends Record<string, unknown> {
+  target: string;
+  hops: number;
+  path_risk: number;
+  path: string[];
+  names: string[];
+  hop_details?: HopDetail[];
+}
 
 export function AttackPathsPage() {
   const [selectedInfo, setSelectedInfo] = useState<string>('');
+  const [selectedPathIdx, setSelectedPathIdx] = useState<number | null>(0);
   const graphQ = useQuery({ queryKey: ['attack-paths-graph'], queryFn: api.getAttackPathsGraph });
   const whatIfMut = useMutation({ mutationFn: (fids: string[]) => api.whatIf(fids) });
 
-  if (graphQ.isLoading) return <div className="card">Computing NetworkX &amp; ARBAC attack paths...</div>;
-  if (graphQ.error || !graphQ.data) return <ErrorState message={graphQ.error instanceof Error ? graphQ.error.message : 'Failed'} onRetry={graphQ.refetch} />;
-
-  const d = graphQ.data;
+  const d = graphQ.data || {};
   const rawNodes = (d.nodes as Array<Record<string, unknown>>) || [];
   const rawEdges = (d.edges as Array<Record<string, unknown>>) || [];
-  const paths = (d.paths as Array<Record<string, unknown>>) || [];
+  const paths = (d.paths as AttackPathItem[]) || [];
   const chokes = (d.choke_points as Array<Record<string, unknown>>) || [];
   const arbac = (d.arbac_patterns as Array<Record<string, unknown>>) || [];
 
-  const rfNodes: Node[] = rawNodes.map((n, i) => ({
-    id: String(n.id),
-    position: {
-      x: n.internet_exposed ? 60 : n.crown_jewel ? 620 : 340,
-      y: 40 + (i % 6) * 85,
-    },
-    data: { label: `${String(n.name)} (${String(n.max_risk)}/100)` },
-    style: {
-      background: n.crown_jewel ? '#fef2f2' : n.internet_exposed ? '#eff6ff' : '#fffbeb',
-      border: `2px solid ${n.crown_jewel ? '#dc2626' : n.internet_exposed ? '#2563eb' : '#d97706'}`,
-      borderRadius: 8,
-      fontSize: 12,
-      color: '#0f172a',
-    },
-  }));
+  const activePath = selectedPathIdx !== null && paths[selectedPathIdx] ? paths[selectedPathIdx] : null;
 
-  const rfEdges: Edge[] = rawEdges.map((e, idx) => ({
-    id: `e-${idx}`,
-    source: String(e.source),
-    target: String(e.target),
-    label: String(e.edge_type || 'network_reachable'),
-    animated: Boolean(e.on_attack_path),
-    style: { stroke: e.on_attack_path ? '#dc2626' : '#64748b', strokeWidth: e.on_attack_path ? 2.5 : 1.2 },
-  }));
+  const { rfNodes, rfEdges } = useMemo(() => {
+    const activeNodeIds = new Set<string>(activePath ? activePath.path : []);
+    const activeEdgeMap = new Map<string, HopDetail>();
+    if (activePath) {
+      const details = activePath.hop_details || [];
+      for (let i = 0; i < activePath.path.length - 1; i++) {
+        const key = `${activePath.path[i]}->${activePath.path[i + 1]}`;
+        activeEdgeMap.set(key, details[i] || { source: activePath.path[i], target: activePath.path[i + 1] });
+      }
+    }
+
+    const colCounts = [0, 0, 0];
+    const nodes: Node[] = rawNodes.map((n) => {
+      const id = String(n.id);
+      const col = n.crown_jewel ? 2 : n.internet_exposed ? 0 : 1;
+      const row = colCounts[col]++;
+      const isFocus = !activePath || activeNodeIds.has(id);
+      const roleLabel = n.crown_jewel ? 'Crown Jewel' : n.internet_exposed ? 'Ingress' : 'Pivot';
+
+      return {
+        id,
+        position: { x: 40 + col * 340, y: 30 + row * 105 },
+        data: {
+          label: `${roleLabel}: ${String(n.name)} (${String(n.max_risk)}/100)`,
+        },
+        style: {
+          width: 230,
+          background: n.crown_jewel ? '#fef2f2' : n.internet_exposed ? '#eff6ff' : '#fffbeb',
+          border: `${isFocus ? 2.5 : 1.5}px solid ${n.crown_jewel ? '#dc2626' : n.internet_exposed ? '#2563eb' : '#d97706'}`,
+          borderRadius: 10,
+          fontSize: 12,
+          fontWeight: isFocus ? 600 : 400,
+          color: '#0f172a',
+          opacity: isFocus ? 1 : 0.2,
+          padding: '8px 10px',
+        },
+      };
+    });
+
+    const edges: Edge[] = rawEdges.map((e, idx) => {
+      const src = String(e.source);
+      const dst = String(e.target);
+      const key = `${src}->${dst}`;
+      const hop = activeEdgeMap.get(key);
+      const isSelectedEdge = activePath ? Boolean(hop) : Boolean(e.on_attack_path);
+      const edgeLabel = hop?.enabling_cve
+        ? `${hop.enabling_cve}`
+        : activePath
+          ? ''
+          : String(e.edge_type || '');
+
+      return {
+        id: `e-${idx}`,
+        source: src,
+        target: dst,
+        label: edgeLabel,
+        animated: isSelectedEdge,
+        markerEnd: {
+          type: MarkerType.ArrowClosed,
+          color: isSelectedEdge ? '#ef4444' : '#64748b',
+        },
+        labelStyle: { fill: '#f8fafc', fontWeight: 600, fontSize: 11 },
+        labelBgStyle: { fill: '#dc2626', fillOpacity: 0.9 },
+        labelBgPadding: [6, 3],
+        labelBgBorderRadius: 4,
+        style: {
+          stroke: isSelectedEdge ? '#ef4444' : '#64748b',
+          strokeWidth: isSelectedEdge ? 3 : 1.2,
+          opacity: activePath ? (isSelectedEdge ? 1 : 0.14) : 0.75,
+        },
+      };
+    });
+
+    return { rfNodes: nodes, rfEdges: edges };
+  }, [rawNodes, rawEdges, activePath]);
+
+  if (graphQ.isLoading) return <div className="card">Computing NetworkX &amp; ARBAC attack paths...</div>;
+  if (graphQ.error || !graphQ.data) {
+    return <ErrorState message={graphQ.error instanceof Error ? graphQ.error.message : 'Failed'} onRetry={graphQ.refetch} />;
+  }
 
   return (
     <>
       <div className="page-header">
         <div>
+          <span className="page-eyebrow">Graph Traversal · Step-by-Step Decoder</span>
           <h1>Attack Paths &amp; ARBAC Engine</h1>
-          <p className="page-sub">NetworkX multi-hop paths, ARBAC role-escalation patterns, choke points, and What-If simulator</p>
+          <p className="page-sub">Select any ranked path below to isolate its exact ingress-to-crown-jewel chain and enabling CVEs</p>
+        </div>
+        <div className="row-gap">
+          <button
+            type="button"
+            className={`btn ${selectedPathIdx === null ? 'btn-primary' : ''}`}
+            onClick={() => setSelectedPathIdx(null)}
+          >
+            Show All Paths ({paths.length})
+          </button>
+          {paths.length > 0 && selectedPathIdx === null && (
+            <button type="button" className="btn btn-primary" onClick={() => setSelectedPathIdx(0)}>
+              Isolate Top Path
+            </button>
+          )}
         </div>
       </div>
 
-      <div className="card" style={{ height: 420 }}>
+      {activePath && (
+        <div className="card" style={{ borderLeft: '4px solid var(--danger)' }}>
+          <div className="row-gap" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+            <strong>
+              Decoded Path #{(selectedPathIdx ?? 0) + 1} · Risk {activePath.path_risk}/100 ({activePath.hops} hop{activePath.hops === 1 ? '' : 's'})
+            </strong>
+            <span className="muted" style={{ fontSize: 12 }}>
+              Target: {activePath.target}
+            </span>
+          </div>
+          <div className="row-gap" style={{ flexWrap: 'wrap', gap: 8 }}>
+            {activePath.names.map((name, idx) => {
+              const hop = activePath.hop_details?.[idx];
+              return (
+                <div key={`${name}-${idx}`} className="row-gap" style={{ gap: 8 }}>
+                  <span
+                    className="badge"
+                    style={{
+                      background:
+                        idx === 0
+                          ? 'rgba(37, 99, 235, 0.16)'
+                          : idx === activePath.names.length - 1
+                            ? 'rgba(220, 38, 38, 0.16)'
+                            : 'rgba(217, 119, 6, 0.16)',
+                      padding: '6px 10px',
+                      borderRadius: 8,
+                    }}
+                  >
+                    {idx === 0 ? 'Ingress: ' : idx === activePath.names.length - 1 ? 'Crown Jewel: ' : 'Pivot: '}
+                    <strong>{name}</strong>
+                  </span>
+                  {idx < activePath.names.length - 1 && (
+                    <span className="row-gap" style={{ gap: 4, fontSize: 12 }}>
+                      <ArrowRight size={14} aria-hidden="true" />
+                      {hop?.enabling_cve && <code>{hop.enabling_cve}</code>}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className="card" style={{ height: 440 }}>
         <ReactFlow
           nodes={rfNodes}
           edges={rfEdges}
           fitView
           onNodeClick={(_, node) => setSelectedInfo(`Node ${node.id}: ${String(node.data.label)}`)}
-          onEdgeClick={(_, edge) => setSelectedInfo(`Edge ${edge.source} -> ${edge.target} (${String(edge.label)})`)}
+          onEdgeClick={(_, edge) => setSelectedInfo(`Edge ${edge.source} -> ${edge.target}${edge.label ? ` (${String(edge.label)})` : ''}`)}
         >
           <Background />
           <Controls />
@@ -69,6 +203,28 @@ export function AttackPathsPage() {
       </div>
 
       {selectedInfo && <div className="card"><strong>Selected:</strong> {selectedInfo}</div>}
+
+      {paths.length > 0 && (
+        <div className="card">
+          <h2>Top Attack Paths by Risk Score</h2>
+          <div style={{ maxHeight: 200 }}>
+            <Bar
+              data={{
+                labels: paths.slice(0, 6).map((p) => p.names.join(' -> ')),
+                datasets: [
+                  {
+                    label: 'Path Risk',
+                    data: paths.slice(0, 6).map((p) => p.path_risk),
+                    backgroundColor: '#ef4444',
+                    borderRadius: 6,
+                  },
+                ],
+              }}
+              options={{ maintainAspectRatio: false, indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { max: 100 } } }}
+            />
+          </div>
+        </div>
+      )}
 
       {chokes.length > 0 && (
         <div className="card">
@@ -102,10 +258,14 @@ export function AttackPathsPage() {
 
       <div className="grid grid-2">
         <div className="card">
-          <h2>Ranked Attack Paths</h2>
+          <h2>Ranked Attack Paths (Click row to isolate)</h2>
           <DataTable
             rows={paths}
             storageKey="ranked_paths"
+            onRowClick={(r) => {
+              const idx = paths.findIndex((p) => p.target === r.target && p.names.join('>') === (r.names as string[]).join('>'));
+              setSelectedPathIdx(idx >= 0 ? idx : 0);
+            }}
             columns={[
               { key: 'target', label: 'Target' },
               { key: 'hops', label: 'Hops' },

@@ -6,8 +6,6 @@ import {
   Clock,
   RefreshCw,
   Sparkles,
-  Moon,
-  Sun,
   ArrowRight,
   LogOut,
 } from 'lucide-react';
@@ -57,7 +55,7 @@ const ROLES = [
 ];
 
 export function LandingPage() {
-  const { user, theme, toggleTheme, logout } = useAuth();
+  const { user, logout } = useAuth();
   const nav = useNavigate();
 
   const handleLogout = async () => {
@@ -84,15 +82,6 @@ export function LandingPage() {
         </Link>
 
         <div className="row-gap">
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
-            onClick={toggleTheme}
-          >
-            {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
-          </button>
-
           {user ? (
             <>
               <Link to={defaultPathForRole(user.role)} className="btn btn-primary">

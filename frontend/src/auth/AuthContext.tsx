@@ -5,7 +5,6 @@ interface AuthContextValue {
   user: User | null;
   loading: boolean;
   theme: 'light' | 'dark';
-  toggleTheme: () => void;
   login: (username: string, password: string) => Promise<User>;
   signup: (username: string, password: string, fullName?: string) => Promise<User>;
   logout: () => Promise<void>;
@@ -13,18 +12,30 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+function getSystemTheme(): 'light' | 'dark' {
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  return 'dark';
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    const saved = localStorage.getItem('ivmrp_theme');
-    return saved === 'light' ? 'light' : 'dark';
-  });
+  const [theme, setTheme] = useState<'light' | 'dark'>(getSystemTheme);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => setTheme(e.matches ? 'dark' : 'light');
+    setTheme(mq.matches ? 'dark' : 'light');
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     document.documentElement.classList.toggle('dark', theme === 'dark');
-    localStorage.setItem('ivmrp_theme', theme);
   }, [theme]);
 
   useEffect(() => {
@@ -85,10 +96,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
   };
 
-  const toggleTheme = () => setTheme((t) => (t === 'light' ? 'dark' : 'light'));
-
   return (
-    <AuthContext.Provider value={{ user, loading, theme, toggleTheme, login, signup, logout }}>
+    <AuthContext.Provider value={{ user, loading, theme, login, signup, logout }}>
       {children}
     </AuthContext.Provider>
   );
