@@ -190,6 +190,7 @@ class Task(Base):
     sla_paused_at: Mapped[str | None] = mapped_column(String(32))
     sla_paused_days: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     sla_category: Mapped[str | None] = mapped_column(String(64))
+    ticket_key: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[str] = mapped_column(String(32), nullable=False)
     updated_at: Mapped[str] = mapped_column(String(32), nullable=False)
 
@@ -415,3 +416,77 @@ class FindingTimeline(Base):
     reason: Mapped[str | None] = mapped_column(Text)
     diff_json: Mapped[str | None] = mapped_column(Text)
     ts: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class ApiKey(Base):
+    __tablename__ = 'api_keys'
+
+    key_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    key_prefix: Mapped[str] = mapped_column(String(24), nullable=False)
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    scopes_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by: Mapped[str] = mapped_column(String(128), nullable=False)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    last_used_at: Mapped[str | None] = mapped_column(String(32))
+    revoked_at: Mapped[str | None] = mapped_column(String(32))
+
+
+class IngestIdempotency(Base):
+    __tablename__ = 'ingest_idempotency'
+
+    idempotency_key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    source_slug: Mapped[str] = mapped_column(String(64), nullable=False)
+    job_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    response_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class ConnectorConfig(Base):
+    __tablename__ = 'connector_configs'
+
+    connector_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    connector_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    url: Mapped[str | None] = mapped_column(Text)
+    auth_type: Mapped[str] = mapped_column(String(32), default='token', nullable=False)
+    schedule: Mapped[str | None] = mapped_column(String(64))
+    mapping_json: Mapped[str | None] = mapped_column(Text)
+    encrypted_secret: Mapped[str | None] = mapped_column(Text)
+    extra_config_json: Mapped[str | None] = mapped_column(Text)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    last_run_at: Mapped[str | None] = mapped_column(String(32))
+    last_status: Mapped[str | None] = mapped_column(String(32))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class ExternalTicket(Base):
+    __tablename__ = 'external_tickets'
+
+    ticket_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    task_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    project_or_group: Mapped[str | None] = mapped_column(String(128))
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    external_status: Mapped[str] = mapped_column(String(64), nullable=False)
+    sync_status: Mapped[str] = mapped_column(String(32), default='SYNCED', nullable=False)
+    retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    next_retry_at: Mapped[str | None] = mapped_column(String(32))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    updated_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class NotificationLog(Base):
+    __tablename__ = 'notification_logs'
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    channel_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    channel_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    recipient: Mapped[str | None] = mapped_column(String(255))
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)

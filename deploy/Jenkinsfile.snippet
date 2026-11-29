@@ -1,0 +1,41 @@
+// Barclays-IVMRP Jenkins Pipeline Snippet (Phase 7.4)
+// Required Jenkins credentials:
+//   - IVMRP_API_KEY (Secret text created via POST /api/v1/api-keys)
+//   - IVMRP_URL     (e.g. http://ivmrp-app:8000)
+
+pipeline {
+    agent any
+    environment {
+        ASSET_NAME = 'payment-api-prod'
+    }
+    stages {
+        stage('Security Scan') {
+            steps {
+                sh 'trivy fs --format json -o trivy-report.json .'
+            }
+        }
+        stage('Publish to IVMRP') {
+            steps {
+                withCredentials([string(credentialsId: 'IVMRP_API_KEY', variable: 'IVMRP_KEY')]) {
+                    sh '''
+                        curl -sf -X POST "${IVMRP_URL}/api/v1/ingest/trivy-jenkins?filename=trivy-report.json&build_number=${BUILD_NUMBER}&job_name=${JOB_NAME}" \
+                          -H "X-API-Key: ${IVMRP_KEY}" \
+                          -H "Idempotency-Key: jenkins-${JOB_NAME}-${BUILD_NUMBER}" \
+                          -F "file=@trivy-report.json"
+                    '''
+                }
+            }
+        }
+        stage('IVMRP Quality Gate') {
+            steps {
+                withCredentials([string(credentialsId: 'IVMRP_API_KEY', variable: 'IVMRP_KEY')]) {
+                    sh '''
+                        GATE=$(curl -sf -H "X-API-Key: ${IVMRP_KEY}" "${IVMRP_URL}/api/v1/gate?asset=${ASSET_NAME}")
+                        echo "IVMRP Gate: ${GATE}"
+                        echo "${GATE}" | grep -q '"status":"PASS"'
+                    '''
+                }
+            }
+        }
+    }
+}

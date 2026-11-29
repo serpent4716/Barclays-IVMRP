@@ -2,17 +2,20 @@
 import datetime as dt
 import hashlib
 import json
+import secrets
 from sqlalchemy import cast, func, Integer, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from werkzeug.security import generate_password_hash
 from ..ai.redaction import redact_secrets
+from ..core.crypto import decrypt_secret, encrypt_secret
 from .models import (
-    AiPrompt, ArbacRule, Asset, AssetRelationship, AttackPathSnapshot, AuditLog,
-    CategoryGuidance, Finding, FindingTimeline, ImportErrorRow, ImportJob,
-    IntelEpss, IntelKev, IntelNvd, IntelWeight, LoginAttempt, OwnershipRule,
-    PipelineRun, ReassignmentHistory, RevokedToken, RiskException,
-    SlaBreachEvent, SlaEscalationRule, SourceConfig, SourceRecord, Task,
-    TaskNote, TeamDescription, TeamRouting, TeamUrgency, User
+    AiPrompt, ApiKey, ArbacRule, Asset, AssetRelationship, AttackPathSnapshot, AuditLog,
+    CategoryGuidance, ConnectorConfig, ExternalTicket, Finding, FindingTimeline,
+    ImportErrorRow, ImportJob, IngestIdempotency, IntelEpss, IntelKev, IntelNvd,
+    IntelWeight, LoginAttempt, NotificationLog, OwnershipRule, PipelineRun,
+    ReassignmentHistory, RevokedToken, RiskException, SlaBreachEvent,
+    SlaEscalationRule, SourceConfig, SourceRecord, Task, TaskNote, TeamDescription,
+    TeamRouting, TeamUrgency, User
 )
 
 
@@ -231,6 +234,7 @@ def get_tasks(session):
             'sla_paused_at': getattr(r, 'sla_paused_at', None),
             'sla_paused_days': int(getattr(r, 'sla_paused_days', 0) or 0),
             'sla_category': getattr(r, 'sla_category', None),
+            'ticket_key': getattr(r, 'ticket_key', None),
             'created_at': r.created_at,
             'updated_at': r.updated_at,
         }
@@ -532,6 +536,295 @@ def get_finding_timeline(session, finding_id):
             'reason': r.reason,
             'diff': json.loads(r.diff_json) if r.diff_json else None,
             'ts': r.ts,
+        }
+        for r in rows
+    ]
+
+
+def create_api_key(session, name, scopes, created_by):
+    now_str = str(dt.datetime.now())[:19]
+    raw_key = 'ivmrp_' + secrets.token_urlsafe(24)
+    key_hash = hashlib.sha256(raw_key.encode('utf-8')).hexdigest()
+    key_id = 'KEY-' + secrets.token_hex(4).upper()
+    prefix = raw_key[:12]
+    session.add(ApiKey(
+        key_id=key_id,
+        name=name,
+        key_prefix=prefix,
+        key_hash=key_hash,
+        scopes_json=json.dumps(scopes or ['ingest:write']),
+        created_by=created_by or 'system',
+        created_at=now_str,
+    ))
+    session.commit()
+    return {
+        'key_id': key_id,
+        'name': name,
+        'key_prefix': prefix,
+        'api_key': raw_key,
+        'scopes': scopes or ['ingest:write'],
+        'created_by': created_by or 'system',
+        'created_at': now_str,
+    }
+
+
+def list_api_keys(session):
+    rows = session.scalars(select(ApiKey).order_by(ApiKey.created_at.desc())).all()
+    return [
+        {
+            'key_id': r.key_id,
+            'name': r.name,
+            'key_prefix': r.key_prefix,
+            'scopes': json.loads(r.scopes_json),
+            'created_by': r.created_by,
+            'created_at': r.created_at,
+            'last_used_at': r.last_used_at,
+            'revoked_at': r.revoked_at,
+        }
+        for r in rows
+    ]
+
+
+def verify_api_key(session, raw_key, required_scope='ingest:write'):
+    if not raw_key:
+        return None
+    key_hash = hashlib.sha256(raw_key.encode('utf-8')).hexdigest()
+    row = session.scalar(select(ApiKey).where(ApiKey.key_hash == key_hash))
+    if not row or row.revoked_at:
+        return None
+    scopes = json.loads(row.scopes_json)
+    if required_scope and required_scope not in scopes and '*' not in scopes:
+        return None
+    row.last_used_at = str(dt.datetime.now())[:19]
+    session.commit()
+    return {'key_id': row.key_id, 'name': row.name, 'scopes': scopes, 'created_by': row.created_by}
+
+
+def rotate_api_key(session, key_id, actor):
+    old = session.get(ApiKey, key_id)
+    if not old:
+        return None
+    old.revoked_at = str(dt.datetime.now())[:19]
+    scopes = json.loads(old.scopes_json)
+    session.commit()
+    return create_api_key(session, old.name, scopes, actor or old.created_by)
+
+
+def revoke_api_key(session, key_id):
+    row = session.get(ApiKey, key_id)
+    if not row:
+        return False
+    row.revoked_at = str(dt.datetime.now())[:19]
+    session.commit()
+    return True
+
+
+def get_idempotent_ingest(session, idempotency_key):
+    row = session.get(IngestIdempotency, idempotency_key)
+    if not row:
+        return None
+    return json.loads(row.response_json)
+
+
+def save_idempotent_ingest(session, idempotency_key, source_slug, job_id, response_dict):
+    now_str = str(dt.datetime.now())[:19]
+    stmt = pg_insert(IngestIdempotency).values(
+        idempotency_key=idempotency_key,
+        source_slug=source_slug,
+        job_id=job_id,
+        response_json=json.dumps(response_dict),
+        created_at=now_str,
+    ).on_conflict_do_nothing(index_elements=['idempotency_key'])
+    session.execute(stmt)
+    session.commit()
+
+
+def _connector_public_dict(r):
+    return {
+        'connector_id': r.connector_id,
+        'connector_type': r.connector_type,
+        'name': r.name,
+        'url': r.url,
+        'auth_type': r.auth_type,
+        'schedule': r.schedule,
+        'mapping': json.loads(r.mapping_json) if r.mapping_json else {},
+        'has_secret': bool(r.encrypted_secret),
+        'secret_masked': '****' if r.encrypted_secret else None,
+        'extra_config': json.loads(r.extra_config_json) if r.extra_config_json else {},
+        'enabled': bool(r.enabled),
+        'last_run_at': r.last_run_at,
+        'last_status': r.last_status,
+        'last_error': r.last_error,
+        'created_at': r.created_at,
+    }
+
+
+def list_connectors(session):
+    rows = session.scalars(select(ConnectorConfig).order_by(ConnectorConfig.created_at.desc())).all()
+    return [_connector_public_dict(r) for r in rows]
+
+
+def get_connector(session, connector_id, include_secret=False):
+    r = session.get(ConnectorConfig, connector_id)
+    if not r:
+        return None
+    d = _connector_public_dict(r)
+    if include_secret:
+        d['secret'] = decrypt_secret(r.encrypted_secret) if r.encrypted_secret else ''
+    return d
+
+
+def upsert_connector(session, cfg):
+    now_str = str(dt.datetime.now())[:19]
+    existing = session.get(ConnectorConfig, cfg['connector_id'])
+    enc_sec = existing.encrypted_secret if existing else None
+    if cfg.get('secret'):
+        enc_sec = encrypt_secret(cfg['secret'])
+    stmt = pg_insert(ConnectorConfig).values(
+        connector_id=cfg['connector_id'],
+        connector_type=cfg['connector_type'],
+        name=cfg['name'],
+        url=cfg.get('url'),
+        auth_type=cfg.get('auth_type') or 'token',
+        schedule=cfg.get('schedule'),
+        mapping_json=json.dumps(cfg.get('mapping') or {}),
+        encrypted_secret=enc_sec,
+        extra_config_json=json.dumps(cfg.get('extra_config') or {}),
+        enabled=bool(cfg.get('enabled', True)),
+        created_at=now_str,
+    ).on_conflict_do_update(
+        index_elements=['connector_id'],
+        set_=dict(
+            connector_type=cfg['connector_type'],
+            name=cfg['name'],
+            url=cfg.get('url'),
+            auth_type=cfg.get('auth_type') or 'token',
+            schedule=cfg.get('schedule'),
+            mapping_json=json.dumps(cfg.get('mapping') or {}),
+            encrypted_secret=enc_sec,
+            extra_config_json=json.dumps(cfg.get('extra_config') or {}),
+            enabled=bool(cfg.get('enabled', True)),
+        ),
+    )
+    session.execute(stmt)
+    session.commit()
+    return get_connector(session, cfg['connector_id'], include_secret=False)
+
+
+def update_connector_status(session, connector_id, status, error=None):
+    r = session.get(ConnectorConfig, connector_id)
+    if r:
+        r.last_run_at = str(dt.datetime.now())[:19]
+        r.last_status = status
+        r.last_error = error
+        session.commit()
+
+
+def delete_connector(session, connector_id):
+    r = session.get(ConnectorConfig, connector_id)
+    if not r:
+        return False
+    session.delete(r)
+    session.commit()
+    return True
+
+
+def list_external_tickets(session):
+    rows = session.scalars(select(ExternalTicket).order_by(ExternalTicket.updated_at.desc())).all()
+    return [
+        {
+            'ticket_key': r.ticket_key,
+            'key': r.ticket_key,
+            'task_id': r.task_id,
+            'provider': r.provider,
+            'project_or_group': r.project_or_group,
+            'summary': r.summary,
+            'status': r.external_status,
+            'external_status': r.external_status,
+            'sync_status': r.sync_status,
+            'retry_count': r.retry_count,
+            'next_retry_at': r.next_retry_at,
+            'last_error': r.last_error,
+            'created_at': r.created_at,
+            'updated_at': r.updated_at,
+        }
+        for r in rows
+    ]
+
+
+def get_external_ticket_by_key(session, ticket_key):
+    return session.get(ExternalTicket, ticket_key)
+
+
+def get_external_ticket_by_task(session, task_id):
+    return session.scalar(select(ExternalTicket).where(ExternalTicket.task_id == task_id))
+
+
+def upsert_external_ticket(session, t_dict):
+    now_str = str(dt.datetime.now())[:19]
+    stmt = pg_insert(ExternalTicket).values(
+        ticket_key=t_dict['ticket_key'],
+        task_id=t_dict['task_id'],
+        provider=t_dict['provider'],
+        project_or_group=t_dict.get('project_or_group'),
+        summary=t_dict['summary'],
+        external_status=t_dict['external_status'],
+        sync_status=t_dict.get('sync_status', 'SYNCED'),
+        retry_count=int(t_dict.get('retry_count', 0)),
+        next_retry_at=t_dict.get('next_retry_at'),
+        last_error=t_dict.get('last_error'),
+        created_at=now_str,
+        updated_at=now_str,
+    ).on_conflict_do_update(
+        index_elements=['task_id'],
+        set_=dict(
+            ticket_key=t_dict['ticket_key'],
+            provider=t_dict['provider'],
+            project_or_group=t_dict.get('project_or_group'),
+            summary=t_dict['summary'],
+            external_status=t_dict['external_status'],
+            sync_status=t_dict.get('sync_status', 'SYNCED'),
+            retry_count=int(t_dict.get('retry_count', 0)),
+            next_retry_at=t_dict.get('next_retry_at'),
+            last_error=t_dict.get('last_error'),
+            updated_at=now_str,
+        ),
+    )
+    session.execute(stmt)
+    task = session.get(Task, t_dict['task_id'])
+    if task:
+        task.ticket_key = t_dict['ticket_key']
+    session.commit()
+
+
+def log_notification(session, channel_id, channel_type, event_type, recipient, payload, status, error=None):
+    now_str = str(dt.datetime.now())[:19]
+    session.add(NotificationLog(
+        channel_id=channel_id,
+        channel_type=channel_type,
+        event_type=event_type,
+        recipient=recipient,
+        payload_json=json.dumps(payload),
+        status=status,
+        error=error,
+        created_at=now_str,
+    ))
+    session.commit()
+
+
+def list_notification_logs(session, limit=100):
+    rows = session.scalars(select(NotificationLog).order_by(NotificationLog.id.desc()).limit(limit)).all()
+    return [
+        {
+            'id': r.id,
+            'channel_id': r.channel_id,
+            'channel_type': r.channel_type,
+            'event_type': r.event_type,
+            'recipient': r.recipient,
+            'payload': json.loads(r.payload_json),
+            'status': r.status,
+            'error': r.error,
+            'created_at': r.created_at,
         }
         for r in rows
     ]
@@ -1401,6 +1694,295 @@ def get_finding_timeline(session, finding_id):
     ]
 
 
+def create_api_key(session, name, scopes, created_by):
+    now_str = str(dt.datetime.now())[:19]
+    raw_key = 'ivmrp_' + secrets.token_urlsafe(24)
+    key_hash = hashlib.sha256(raw_key.encode('utf-8')).hexdigest()
+    key_id = 'KEY-' + secrets.token_hex(4).upper()
+    prefix = raw_key[:12]
+    session.add(ApiKey(
+        key_id=key_id,
+        name=name,
+        key_prefix=prefix,
+        key_hash=key_hash,
+        scopes_json=json.dumps(scopes or ['ingest:write']),
+        created_by=created_by or 'system',
+        created_at=now_str,
+    ))
+    session.commit()
+    return {
+        'key_id': key_id,
+        'name': name,
+        'key_prefix': prefix,
+        'api_key': raw_key,
+        'scopes': scopes or ['ingest:write'],
+        'created_by': created_by or 'system',
+        'created_at': now_str,
+    }
+
+
+def list_api_keys(session):
+    rows = session.scalars(select(ApiKey).order_by(ApiKey.created_at.desc())).all()
+    return [
+        {
+            'key_id': r.key_id,
+            'name': r.name,
+            'key_prefix': r.key_prefix,
+            'scopes': json.loads(r.scopes_json),
+            'created_by': r.created_by,
+            'created_at': r.created_at,
+            'last_used_at': r.last_used_at,
+            'revoked_at': r.revoked_at,
+        }
+        for r in rows
+    ]
+
+
+def verify_api_key(session, raw_key, required_scope='ingest:write'):
+    if not raw_key:
+        return None
+    key_hash = hashlib.sha256(raw_key.encode('utf-8')).hexdigest()
+    row = session.scalar(select(ApiKey).where(ApiKey.key_hash == key_hash))
+    if not row or row.revoked_at:
+        return None
+    scopes = json.loads(row.scopes_json)
+    if required_scope and required_scope not in scopes and '*' not in scopes:
+        return None
+    row.last_used_at = str(dt.datetime.now())[:19]
+    session.commit()
+    return {'key_id': row.key_id, 'name': row.name, 'scopes': scopes, 'created_by': row.created_by}
+
+
+def rotate_api_key(session, key_id, actor):
+    old = session.get(ApiKey, key_id)
+    if not old:
+        return None
+    old.revoked_at = str(dt.datetime.now())[:19]
+    scopes = json.loads(old.scopes_json)
+    session.commit()
+    return create_api_key(session, old.name, scopes, actor or old.created_by)
+
+
+def revoke_api_key(session, key_id):
+    row = session.get(ApiKey, key_id)
+    if not row:
+        return False
+    row.revoked_at = str(dt.datetime.now())[:19]
+    session.commit()
+    return True
+
+
+def get_idempotent_ingest(session, idempotency_key):
+    row = session.get(IngestIdempotency, idempotency_key)
+    if not row:
+        return None
+    return json.loads(row.response_json)
+
+
+def save_idempotent_ingest(session, idempotency_key, source_slug, job_id, response_dict):
+    now_str = str(dt.datetime.now())[:19]
+    stmt = pg_insert(IngestIdempotency).values(
+        idempotency_key=idempotency_key,
+        source_slug=source_slug,
+        job_id=job_id,
+        response_json=json.dumps(response_dict),
+        created_at=now_str,
+    ).on_conflict_do_nothing(index_elements=['idempotency_key'])
+    session.execute(stmt)
+    session.commit()
+
+
+def _connector_public_dict(r):
+    return {
+        'connector_id': r.connector_id,
+        'connector_type': r.connector_type,
+        'name': r.name,
+        'url': r.url,
+        'auth_type': r.auth_type,
+        'schedule': r.schedule,
+        'mapping': json.loads(r.mapping_json) if r.mapping_json else {},
+        'has_secret': bool(r.encrypted_secret),
+        'secret_masked': '****' if r.encrypted_secret else None,
+        'extra_config': json.loads(r.extra_config_json) if r.extra_config_json else {},
+        'enabled': bool(r.enabled),
+        'last_run_at': r.last_run_at,
+        'last_status': r.last_status,
+        'last_error': r.last_error,
+        'created_at': r.created_at,
+    }
+
+
+def list_connectors(session):
+    rows = session.scalars(select(ConnectorConfig).order_by(ConnectorConfig.created_at.desc())).all()
+    return [_connector_public_dict(r) for r in rows]
+
+
+def get_connector(session, connector_id, include_secret=False):
+    r = session.get(ConnectorConfig, connector_id)
+    if not r:
+        return None
+    d = _connector_public_dict(r)
+    if include_secret:
+        d['secret'] = decrypt_secret(r.encrypted_secret) if r.encrypted_secret else ''
+    return d
+
+
+def upsert_connector(session, cfg):
+    now_str = str(dt.datetime.now())[:19]
+    existing = session.get(ConnectorConfig, cfg['connector_id'])
+    enc_sec = existing.encrypted_secret if existing else None
+    if cfg.get('secret'):
+        enc_sec = encrypt_secret(cfg['secret'])
+    stmt = pg_insert(ConnectorConfig).values(
+        connector_id=cfg['connector_id'],
+        connector_type=cfg['connector_type'],
+        name=cfg['name'],
+        url=cfg.get('url'),
+        auth_type=cfg.get('auth_type') or 'token',
+        schedule=cfg.get('schedule'),
+        mapping_json=json.dumps(cfg.get('mapping') or {}),
+        encrypted_secret=enc_sec,
+        extra_config_json=json.dumps(cfg.get('extra_config') or {}),
+        enabled=bool(cfg.get('enabled', True)),
+        created_at=now_str,
+    ).on_conflict_do_update(
+        index_elements=['connector_id'],
+        set_=dict(
+            connector_type=cfg['connector_type'],
+            name=cfg['name'],
+            url=cfg.get('url'),
+            auth_type=cfg.get('auth_type') or 'token',
+            schedule=cfg.get('schedule'),
+            mapping_json=json.dumps(cfg.get('mapping') or {}),
+            encrypted_secret=enc_sec,
+            extra_config_json=json.dumps(cfg.get('extra_config') or {}),
+            enabled=bool(cfg.get('enabled', True)),
+        ),
+    )
+    session.execute(stmt)
+    session.commit()
+    return get_connector(session, cfg['connector_id'], include_secret=False)
+
+
+def update_connector_status(session, connector_id, status, error=None):
+    r = session.get(ConnectorConfig, connector_id)
+    if r:
+        r.last_run_at = str(dt.datetime.now())[:19]
+        r.last_status = status
+        r.last_error = error
+        session.commit()
+
+
+def delete_connector(session, connector_id):
+    r = session.get(ConnectorConfig, connector_id)
+    if not r:
+        return False
+    session.delete(r)
+    session.commit()
+    return True
+
+
+def list_external_tickets(session):
+    rows = session.scalars(select(ExternalTicket).order_by(ExternalTicket.updated_at.desc())).all()
+    return [
+        {
+            'ticket_key': r.ticket_key,
+            'key': r.ticket_key,
+            'task_id': r.task_id,
+            'provider': r.provider,
+            'project_or_group': r.project_or_group,
+            'summary': r.summary,
+            'status': r.external_status,
+            'external_status': r.external_status,
+            'sync_status': r.sync_status,
+            'retry_count': r.retry_count,
+            'next_retry_at': r.next_retry_at,
+            'last_error': r.last_error,
+            'created_at': r.created_at,
+            'updated_at': r.updated_at,
+        }
+        for r in rows
+    ]
+
+
+def get_external_ticket_by_key(session, ticket_key):
+    return session.get(ExternalTicket, ticket_key)
+
+
+def get_external_ticket_by_task(session, task_id):
+    return session.scalar(select(ExternalTicket).where(ExternalTicket.task_id == task_id))
+
+
+def upsert_external_ticket(session, t_dict):
+    now_str = str(dt.datetime.now())[:19]
+    stmt = pg_insert(ExternalTicket).values(
+        ticket_key=t_dict['ticket_key'],
+        task_id=t_dict['task_id'],
+        provider=t_dict['provider'],
+        project_or_group=t_dict.get('project_or_group'),
+        summary=t_dict['summary'],
+        external_status=t_dict['external_status'],
+        sync_status=t_dict.get('sync_status', 'SYNCED'),
+        retry_count=int(t_dict.get('retry_count', 0)),
+        next_retry_at=t_dict.get('next_retry_at'),
+        last_error=t_dict.get('last_error'),
+        created_at=now_str,
+        updated_at=now_str,
+    ).on_conflict_do_update(
+        index_elements=['task_id'],
+        set_=dict(
+            ticket_key=t_dict['ticket_key'],
+            provider=t_dict['provider'],
+            project_or_group=t_dict.get('project_or_group'),
+            summary=t_dict['summary'],
+            external_status=t_dict['external_status'],
+            sync_status=t_dict.get('sync_status', 'SYNCED'),
+            retry_count=int(t_dict.get('retry_count', 0)),
+            next_retry_at=t_dict.get('next_retry_at'),
+            last_error=t_dict.get('last_error'),
+            updated_at=now_str,
+        ),
+    )
+    session.execute(stmt)
+    task = session.get(Task, t_dict['task_id'])
+    if task:
+        task.ticket_key = t_dict['ticket_key']
+    session.commit()
+
+
+def log_notification(session, channel_id, channel_type, event_type, recipient, payload, status, error=None):
+    now_str = str(dt.datetime.now())[:19]
+    session.add(NotificationLog(
+        channel_id=channel_id,
+        channel_type=channel_type,
+        event_type=event_type,
+        recipient=recipient,
+        payload_json=json.dumps(payload),
+        status=status,
+        error=error,
+        created_at=now_str,
+    ))
+    session.commit()
+
+
+def list_notification_logs(session, limit=100):
+    rows = session.scalars(select(NotificationLog).order_by(NotificationLog.id.desc()).limit(limit)).all()
+    return [
+        {
+            'id': r.id,
+            'channel_id': r.channel_id,
+            'channel_type': r.channel_type,
+            'event_type': r.event_type,
+            'recipient': r.recipient,
+            'payload': json.loads(r.payload_json),
+            'status': r.status,
+            'error': r.error,
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
 def mark_import_error_resolved(session, error_id):
     row = session.get(ImportErrorRow, error_id)
     if row:
@@ -1717,6 +2299,295 @@ def get_finding_timeline(session, finding_id):
     ]
 
 
+def create_api_key(session, name, scopes, created_by):
+    now_str = str(dt.datetime.now())[:19]
+    raw_key = 'ivmrp_' + secrets.token_urlsafe(24)
+    key_hash = hashlib.sha256(raw_key.encode('utf-8')).hexdigest()
+    key_id = 'KEY-' + secrets.token_hex(4).upper()
+    prefix = raw_key[:12]
+    session.add(ApiKey(
+        key_id=key_id,
+        name=name,
+        key_prefix=prefix,
+        key_hash=key_hash,
+        scopes_json=json.dumps(scopes or ['ingest:write']),
+        created_by=created_by or 'system',
+        created_at=now_str,
+    ))
+    session.commit()
+    return {
+        'key_id': key_id,
+        'name': name,
+        'key_prefix': prefix,
+        'api_key': raw_key,
+        'scopes': scopes or ['ingest:write'],
+        'created_by': created_by or 'system',
+        'created_at': now_str,
+    }
+
+
+def list_api_keys(session):
+    rows = session.scalars(select(ApiKey).order_by(ApiKey.created_at.desc())).all()
+    return [
+        {
+            'key_id': r.key_id,
+            'name': r.name,
+            'key_prefix': r.key_prefix,
+            'scopes': json.loads(r.scopes_json),
+            'created_by': r.created_by,
+            'created_at': r.created_at,
+            'last_used_at': r.last_used_at,
+            'revoked_at': r.revoked_at,
+        }
+        for r in rows
+    ]
+
+
+def verify_api_key(session, raw_key, required_scope='ingest:write'):
+    if not raw_key:
+        return None
+    key_hash = hashlib.sha256(raw_key.encode('utf-8')).hexdigest()
+    row = session.scalar(select(ApiKey).where(ApiKey.key_hash == key_hash))
+    if not row or row.revoked_at:
+        return None
+    scopes = json.loads(row.scopes_json)
+    if required_scope and required_scope not in scopes and '*' not in scopes:
+        return None
+    row.last_used_at = str(dt.datetime.now())[:19]
+    session.commit()
+    return {'key_id': row.key_id, 'name': row.name, 'scopes': scopes, 'created_by': row.created_by}
+
+
+def rotate_api_key(session, key_id, actor):
+    old = session.get(ApiKey, key_id)
+    if not old:
+        return None
+    old.revoked_at = str(dt.datetime.now())[:19]
+    scopes = json.loads(old.scopes_json)
+    session.commit()
+    return create_api_key(session, old.name, scopes, actor or old.created_by)
+
+
+def revoke_api_key(session, key_id):
+    row = session.get(ApiKey, key_id)
+    if not row:
+        return False
+    row.revoked_at = str(dt.datetime.now())[:19]
+    session.commit()
+    return True
+
+
+def get_idempotent_ingest(session, idempotency_key):
+    row = session.get(IngestIdempotency, idempotency_key)
+    if not row:
+        return None
+    return json.loads(row.response_json)
+
+
+def save_idempotent_ingest(session, idempotency_key, source_slug, job_id, response_dict):
+    now_str = str(dt.datetime.now())[:19]
+    stmt = pg_insert(IngestIdempotency).values(
+        idempotency_key=idempotency_key,
+        source_slug=source_slug,
+        job_id=job_id,
+        response_json=json.dumps(response_dict),
+        created_at=now_str,
+    ).on_conflict_do_nothing(index_elements=['idempotency_key'])
+    session.execute(stmt)
+    session.commit()
+
+
+def _connector_public_dict(r):
+    return {
+        'connector_id': r.connector_id,
+        'connector_type': r.connector_type,
+        'name': r.name,
+        'url': r.url,
+        'auth_type': r.auth_type,
+        'schedule': r.schedule,
+        'mapping': json.loads(r.mapping_json) if r.mapping_json else {},
+        'has_secret': bool(r.encrypted_secret),
+        'secret_masked': '****' if r.encrypted_secret else None,
+        'extra_config': json.loads(r.extra_config_json) if r.extra_config_json else {},
+        'enabled': bool(r.enabled),
+        'last_run_at': r.last_run_at,
+        'last_status': r.last_status,
+        'last_error': r.last_error,
+        'created_at': r.created_at,
+    }
+
+
+def list_connectors(session):
+    rows = session.scalars(select(ConnectorConfig).order_by(ConnectorConfig.created_at.desc())).all()
+    return [_connector_public_dict(r) for r in rows]
+
+
+def get_connector(session, connector_id, include_secret=False):
+    r = session.get(ConnectorConfig, connector_id)
+    if not r:
+        return None
+    d = _connector_public_dict(r)
+    if include_secret:
+        d['secret'] = decrypt_secret(r.encrypted_secret) if r.encrypted_secret else ''
+    return d
+
+
+def upsert_connector(session, cfg):
+    now_str = str(dt.datetime.now())[:19]
+    existing = session.get(ConnectorConfig, cfg['connector_id'])
+    enc_sec = existing.encrypted_secret if existing else None
+    if cfg.get('secret'):
+        enc_sec = encrypt_secret(cfg['secret'])
+    stmt = pg_insert(ConnectorConfig).values(
+        connector_id=cfg['connector_id'],
+        connector_type=cfg['connector_type'],
+        name=cfg['name'],
+        url=cfg.get('url'),
+        auth_type=cfg.get('auth_type') or 'token',
+        schedule=cfg.get('schedule'),
+        mapping_json=json.dumps(cfg.get('mapping') or {}),
+        encrypted_secret=enc_sec,
+        extra_config_json=json.dumps(cfg.get('extra_config') or {}),
+        enabled=bool(cfg.get('enabled', True)),
+        created_at=now_str,
+    ).on_conflict_do_update(
+        index_elements=['connector_id'],
+        set_=dict(
+            connector_type=cfg['connector_type'],
+            name=cfg['name'],
+            url=cfg.get('url'),
+            auth_type=cfg.get('auth_type') or 'token',
+            schedule=cfg.get('schedule'),
+            mapping_json=json.dumps(cfg.get('mapping') or {}),
+            encrypted_secret=enc_sec,
+            extra_config_json=json.dumps(cfg.get('extra_config') or {}),
+            enabled=bool(cfg.get('enabled', True)),
+        ),
+    )
+    session.execute(stmt)
+    session.commit()
+    return get_connector(session, cfg['connector_id'], include_secret=False)
+
+
+def update_connector_status(session, connector_id, status, error=None):
+    r = session.get(ConnectorConfig, connector_id)
+    if r:
+        r.last_run_at = str(dt.datetime.now())[:19]
+        r.last_status = status
+        r.last_error = error
+        session.commit()
+
+
+def delete_connector(session, connector_id):
+    r = session.get(ConnectorConfig, connector_id)
+    if not r:
+        return False
+    session.delete(r)
+    session.commit()
+    return True
+
+
+def list_external_tickets(session):
+    rows = session.scalars(select(ExternalTicket).order_by(ExternalTicket.updated_at.desc())).all()
+    return [
+        {
+            'ticket_key': r.ticket_key,
+            'key': r.ticket_key,
+            'task_id': r.task_id,
+            'provider': r.provider,
+            'project_or_group': r.project_or_group,
+            'summary': r.summary,
+            'status': r.external_status,
+            'external_status': r.external_status,
+            'sync_status': r.sync_status,
+            'retry_count': r.retry_count,
+            'next_retry_at': r.next_retry_at,
+            'last_error': r.last_error,
+            'created_at': r.created_at,
+            'updated_at': r.updated_at,
+        }
+        for r in rows
+    ]
+
+
+def get_external_ticket_by_key(session, ticket_key):
+    return session.get(ExternalTicket, ticket_key)
+
+
+def get_external_ticket_by_task(session, task_id):
+    return session.scalar(select(ExternalTicket).where(ExternalTicket.task_id == task_id))
+
+
+def upsert_external_ticket(session, t_dict):
+    now_str = str(dt.datetime.now())[:19]
+    stmt = pg_insert(ExternalTicket).values(
+        ticket_key=t_dict['ticket_key'],
+        task_id=t_dict['task_id'],
+        provider=t_dict['provider'],
+        project_or_group=t_dict.get('project_or_group'),
+        summary=t_dict['summary'],
+        external_status=t_dict['external_status'],
+        sync_status=t_dict.get('sync_status', 'SYNCED'),
+        retry_count=int(t_dict.get('retry_count', 0)),
+        next_retry_at=t_dict.get('next_retry_at'),
+        last_error=t_dict.get('last_error'),
+        created_at=now_str,
+        updated_at=now_str,
+    ).on_conflict_do_update(
+        index_elements=['task_id'],
+        set_=dict(
+            ticket_key=t_dict['ticket_key'],
+            provider=t_dict['provider'],
+            project_or_group=t_dict.get('project_or_group'),
+            summary=t_dict['summary'],
+            external_status=t_dict['external_status'],
+            sync_status=t_dict.get('sync_status', 'SYNCED'),
+            retry_count=int(t_dict.get('retry_count', 0)),
+            next_retry_at=t_dict.get('next_retry_at'),
+            last_error=t_dict.get('last_error'),
+            updated_at=now_str,
+        ),
+    )
+    session.execute(stmt)
+    task = session.get(Task, t_dict['task_id'])
+    if task:
+        task.ticket_key = t_dict['ticket_key']
+    session.commit()
+
+
+def log_notification(session, channel_id, channel_type, event_type, recipient, payload, status, error=None):
+    now_str = str(dt.datetime.now())[:19]
+    session.add(NotificationLog(
+        channel_id=channel_id,
+        channel_type=channel_type,
+        event_type=event_type,
+        recipient=recipient,
+        payload_json=json.dumps(payload),
+        status=status,
+        error=error,
+        created_at=now_str,
+    ))
+    session.commit()
+
+
+def list_notification_logs(session, limit=100):
+    rows = session.scalars(select(NotificationLog).order_by(NotificationLog.id.desc()).limit(limit)).all()
+    return [
+        {
+            'id': r.id,
+            'channel_id': r.channel_id,
+            'channel_type': r.channel_type,
+            'event_type': r.event_type,
+            'recipient': r.recipient,
+            'payload': json.loads(r.payload_json),
+            'status': r.status,
+            'error': r.error,
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
 def upsert_relationship(session, rel):
     now_str = str(dt.datetime.now())[:19]
     stmt = pg_insert(AssetRelationship).values(
@@ -2017,6 +2888,295 @@ def get_finding_timeline(session, finding_id):
             'reason': r.reason,
             'diff': json.loads(r.diff_json) if r.diff_json else None,
             'ts': r.ts,
+        }
+        for r in rows
+    ]
+
+
+def create_api_key(session, name, scopes, created_by):
+    now_str = str(dt.datetime.now())[:19]
+    raw_key = 'ivmrp_' + secrets.token_urlsafe(24)
+    key_hash = hashlib.sha256(raw_key.encode('utf-8')).hexdigest()
+    key_id = 'KEY-' + secrets.token_hex(4).upper()
+    prefix = raw_key[:12]
+    session.add(ApiKey(
+        key_id=key_id,
+        name=name,
+        key_prefix=prefix,
+        key_hash=key_hash,
+        scopes_json=json.dumps(scopes or ['ingest:write']),
+        created_by=created_by or 'system',
+        created_at=now_str,
+    ))
+    session.commit()
+    return {
+        'key_id': key_id,
+        'name': name,
+        'key_prefix': prefix,
+        'api_key': raw_key,
+        'scopes': scopes or ['ingest:write'],
+        'created_by': created_by or 'system',
+        'created_at': now_str,
+    }
+
+
+def list_api_keys(session):
+    rows = session.scalars(select(ApiKey).order_by(ApiKey.created_at.desc())).all()
+    return [
+        {
+            'key_id': r.key_id,
+            'name': r.name,
+            'key_prefix': r.key_prefix,
+            'scopes': json.loads(r.scopes_json),
+            'created_by': r.created_by,
+            'created_at': r.created_at,
+            'last_used_at': r.last_used_at,
+            'revoked_at': r.revoked_at,
+        }
+        for r in rows
+    ]
+
+
+def verify_api_key(session, raw_key, required_scope='ingest:write'):
+    if not raw_key:
+        return None
+    key_hash = hashlib.sha256(raw_key.encode('utf-8')).hexdigest()
+    row = session.scalar(select(ApiKey).where(ApiKey.key_hash == key_hash))
+    if not row or row.revoked_at:
+        return None
+    scopes = json.loads(row.scopes_json)
+    if required_scope and required_scope not in scopes and '*' not in scopes:
+        return None
+    row.last_used_at = str(dt.datetime.now())[:19]
+    session.commit()
+    return {'key_id': row.key_id, 'name': row.name, 'scopes': scopes, 'created_by': row.created_by}
+
+
+def rotate_api_key(session, key_id, actor):
+    old = session.get(ApiKey, key_id)
+    if not old:
+        return None
+    old.revoked_at = str(dt.datetime.now())[:19]
+    scopes = json.loads(old.scopes_json)
+    session.commit()
+    return create_api_key(session, old.name, scopes, actor or old.created_by)
+
+
+def revoke_api_key(session, key_id):
+    row = session.get(ApiKey, key_id)
+    if not row:
+        return False
+    row.revoked_at = str(dt.datetime.now())[:19]
+    session.commit()
+    return True
+
+
+def get_idempotent_ingest(session, idempotency_key):
+    row = session.get(IngestIdempotency, idempotency_key)
+    if not row:
+        return None
+    return json.loads(row.response_json)
+
+
+def save_idempotent_ingest(session, idempotency_key, source_slug, job_id, response_dict):
+    now_str = str(dt.datetime.now())[:19]
+    stmt = pg_insert(IngestIdempotency).values(
+        idempotency_key=idempotency_key,
+        source_slug=source_slug,
+        job_id=job_id,
+        response_json=json.dumps(response_dict),
+        created_at=now_str,
+    ).on_conflict_do_nothing(index_elements=['idempotency_key'])
+    session.execute(stmt)
+    session.commit()
+
+
+def _connector_public_dict(r):
+    return {
+        'connector_id': r.connector_id,
+        'connector_type': r.connector_type,
+        'name': r.name,
+        'url': r.url,
+        'auth_type': r.auth_type,
+        'schedule': r.schedule,
+        'mapping': json.loads(r.mapping_json) if r.mapping_json else {},
+        'has_secret': bool(r.encrypted_secret),
+        'secret_masked': '****' if r.encrypted_secret else None,
+        'extra_config': json.loads(r.extra_config_json) if r.extra_config_json else {},
+        'enabled': bool(r.enabled),
+        'last_run_at': r.last_run_at,
+        'last_status': r.last_status,
+        'last_error': r.last_error,
+        'created_at': r.created_at,
+    }
+
+
+def list_connectors(session):
+    rows = session.scalars(select(ConnectorConfig).order_by(ConnectorConfig.created_at.desc())).all()
+    return [_connector_public_dict(r) for r in rows]
+
+
+def get_connector(session, connector_id, include_secret=False):
+    r = session.get(ConnectorConfig, connector_id)
+    if not r:
+        return None
+    d = _connector_public_dict(r)
+    if include_secret:
+        d['secret'] = decrypt_secret(r.encrypted_secret) if r.encrypted_secret else ''
+    return d
+
+
+def upsert_connector(session, cfg):
+    now_str = str(dt.datetime.now())[:19]
+    existing = session.get(ConnectorConfig, cfg['connector_id'])
+    enc_sec = existing.encrypted_secret if existing else None
+    if cfg.get('secret'):
+        enc_sec = encrypt_secret(cfg['secret'])
+    stmt = pg_insert(ConnectorConfig).values(
+        connector_id=cfg['connector_id'],
+        connector_type=cfg['connector_type'],
+        name=cfg['name'],
+        url=cfg.get('url'),
+        auth_type=cfg.get('auth_type') or 'token',
+        schedule=cfg.get('schedule'),
+        mapping_json=json.dumps(cfg.get('mapping') or {}),
+        encrypted_secret=enc_sec,
+        extra_config_json=json.dumps(cfg.get('extra_config') or {}),
+        enabled=bool(cfg.get('enabled', True)),
+        created_at=now_str,
+    ).on_conflict_do_update(
+        index_elements=['connector_id'],
+        set_=dict(
+            connector_type=cfg['connector_type'],
+            name=cfg['name'],
+            url=cfg.get('url'),
+            auth_type=cfg.get('auth_type') or 'token',
+            schedule=cfg.get('schedule'),
+            mapping_json=json.dumps(cfg.get('mapping') or {}),
+            encrypted_secret=enc_sec,
+            extra_config_json=json.dumps(cfg.get('extra_config') or {}),
+            enabled=bool(cfg.get('enabled', True)),
+        ),
+    )
+    session.execute(stmt)
+    session.commit()
+    return get_connector(session, cfg['connector_id'], include_secret=False)
+
+
+def update_connector_status(session, connector_id, status, error=None):
+    r = session.get(ConnectorConfig, connector_id)
+    if r:
+        r.last_run_at = str(dt.datetime.now())[:19]
+        r.last_status = status
+        r.last_error = error
+        session.commit()
+
+
+def delete_connector(session, connector_id):
+    r = session.get(ConnectorConfig, connector_id)
+    if not r:
+        return False
+    session.delete(r)
+    session.commit()
+    return True
+
+
+def list_external_tickets(session):
+    rows = session.scalars(select(ExternalTicket).order_by(ExternalTicket.updated_at.desc())).all()
+    return [
+        {
+            'ticket_key': r.ticket_key,
+            'key': r.ticket_key,
+            'task_id': r.task_id,
+            'provider': r.provider,
+            'project_or_group': r.project_or_group,
+            'summary': r.summary,
+            'status': r.external_status,
+            'external_status': r.external_status,
+            'sync_status': r.sync_status,
+            'retry_count': r.retry_count,
+            'next_retry_at': r.next_retry_at,
+            'last_error': r.last_error,
+            'created_at': r.created_at,
+            'updated_at': r.updated_at,
+        }
+        for r in rows
+    ]
+
+
+def get_external_ticket_by_key(session, ticket_key):
+    return session.get(ExternalTicket, ticket_key)
+
+
+def get_external_ticket_by_task(session, task_id):
+    return session.scalar(select(ExternalTicket).where(ExternalTicket.task_id == task_id))
+
+
+def upsert_external_ticket(session, t_dict):
+    now_str = str(dt.datetime.now())[:19]
+    stmt = pg_insert(ExternalTicket).values(
+        ticket_key=t_dict['ticket_key'],
+        task_id=t_dict['task_id'],
+        provider=t_dict['provider'],
+        project_or_group=t_dict.get('project_or_group'),
+        summary=t_dict['summary'],
+        external_status=t_dict['external_status'],
+        sync_status=t_dict.get('sync_status', 'SYNCED'),
+        retry_count=int(t_dict.get('retry_count', 0)),
+        next_retry_at=t_dict.get('next_retry_at'),
+        last_error=t_dict.get('last_error'),
+        created_at=now_str,
+        updated_at=now_str,
+    ).on_conflict_do_update(
+        index_elements=['task_id'],
+        set_=dict(
+            ticket_key=t_dict['ticket_key'],
+            provider=t_dict['provider'],
+            project_or_group=t_dict.get('project_or_group'),
+            summary=t_dict['summary'],
+            external_status=t_dict['external_status'],
+            sync_status=t_dict.get('sync_status', 'SYNCED'),
+            retry_count=int(t_dict.get('retry_count', 0)),
+            next_retry_at=t_dict.get('next_retry_at'),
+            last_error=t_dict.get('last_error'),
+            updated_at=now_str,
+        ),
+    )
+    session.execute(stmt)
+    task = session.get(Task, t_dict['task_id'])
+    if task:
+        task.ticket_key = t_dict['ticket_key']
+    session.commit()
+
+
+def log_notification(session, channel_id, channel_type, event_type, recipient, payload, status, error=None):
+    now_str = str(dt.datetime.now())[:19]
+    session.add(NotificationLog(
+        channel_id=channel_id,
+        channel_type=channel_type,
+        event_type=event_type,
+        recipient=recipient,
+        payload_json=json.dumps(payload),
+        status=status,
+        error=error,
+        created_at=now_str,
+    ))
+    session.commit()
+
+
+def list_notification_logs(session, limit=100):
+    rows = session.scalars(select(NotificationLog).order_by(NotificationLog.id.desc()).limit(limit)).all()
+    return [
+        {
+            'id': r.id,
+            'channel_id': r.channel_id,
+            'channel_type': r.channel_type,
+            'event_type': r.event_type,
+            'recipient': r.recipient,
+            'payload': json.loads(r.payload_json),
+            'status': r.status,
+            'error': r.error,
+            'created_at': r.created_at,
         }
         for r in rows
     ]
@@ -2356,6 +3516,295 @@ def get_finding_timeline(session, finding_id):
             'reason': r.reason,
             'diff': json.loads(r.diff_json) if r.diff_json else None,
             'ts': r.ts,
+        }
+        for r in rows
+    ]
+
+
+def create_api_key(session, name, scopes, created_by):
+    now_str = str(dt.datetime.now())[:19]
+    raw_key = 'ivmrp_' + secrets.token_urlsafe(24)
+    key_hash = hashlib.sha256(raw_key.encode('utf-8')).hexdigest()
+    key_id = 'KEY-' + secrets.token_hex(4).upper()
+    prefix = raw_key[:12]
+    session.add(ApiKey(
+        key_id=key_id,
+        name=name,
+        key_prefix=prefix,
+        key_hash=key_hash,
+        scopes_json=json.dumps(scopes or ['ingest:write']),
+        created_by=created_by or 'system',
+        created_at=now_str,
+    ))
+    session.commit()
+    return {
+        'key_id': key_id,
+        'name': name,
+        'key_prefix': prefix,
+        'api_key': raw_key,
+        'scopes': scopes or ['ingest:write'],
+        'created_by': created_by or 'system',
+        'created_at': now_str,
+    }
+
+
+def list_api_keys(session):
+    rows = session.scalars(select(ApiKey).order_by(ApiKey.created_at.desc())).all()
+    return [
+        {
+            'key_id': r.key_id,
+            'name': r.name,
+            'key_prefix': r.key_prefix,
+            'scopes': json.loads(r.scopes_json),
+            'created_by': r.created_by,
+            'created_at': r.created_at,
+            'last_used_at': r.last_used_at,
+            'revoked_at': r.revoked_at,
+        }
+        for r in rows
+    ]
+
+
+def verify_api_key(session, raw_key, required_scope='ingest:write'):
+    if not raw_key:
+        return None
+    key_hash = hashlib.sha256(raw_key.encode('utf-8')).hexdigest()
+    row = session.scalar(select(ApiKey).where(ApiKey.key_hash == key_hash))
+    if not row or row.revoked_at:
+        return None
+    scopes = json.loads(row.scopes_json)
+    if required_scope and required_scope not in scopes and '*' not in scopes:
+        return None
+    row.last_used_at = str(dt.datetime.now())[:19]
+    session.commit()
+    return {'key_id': row.key_id, 'name': row.name, 'scopes': scopes, 'created_by': row.created_by}
+
+
+def rotate_api_key(session, key_id, actor):
+    old = session.get(ApiKey, key_id)
+    if not old:
+        return None
+    old.revoked_at = str(dt.datetime.now())[:19]
+    scopes = json.loads(old.scopes_json)
+    session.commit()
+    return create_api_key(session, old.name, scopes, actor or old.created_by)
+
+
+def revoke_api_key(session, key_id):
+    row = session.get(ApiKey, key_id)
+    if not row:
+        return False
+    row.revoked_at = str(dt.datetime.now())[:19]
+    session.commit()
+    return True
+
+
+def get_idempotent_ingest(session, idempotency_key):
+    row = session.get(IngestIdempotency, idempotency_key)
+    if not row:
+        return None
+    return json.loads(row.response_json)
+
+
+def save_idempotent_ingest(session, idempotency_key, source_slug, job_id, response_dict):
+    now_str = str(dt.datetime.now())[:19]
+    stmt = pg_insert(IngestIdempotency).values(
+        idempotency_key=idempotency_key,
+        source_slug=source_slug,
+        job_id=job_id,
+        response_json=json.dumps(response_dict),
+        created_at=now_str,
+    ).on_conflict_do_nothing(index_elements=['idempotency_key'])
+    session.execute(stmt)
+    session.commit()
+
+
+def _connector_public_dict(r):
+    return {
+        'connector_id': r.connector_id,
+        'connector_type': r.connector_type,
+        'name': r.name,
+        'url': r.url,
+        'auth_type': r.auth_type,
+        'schedule': r.schedule,
+        'mapping': json.loads(r.mapping_json) if r.mapping_json else {},
+        'has_secret': bool(r.encrypted_secret),
+        'secret_masked': '****' if r.encrypted_secret else None,
+        'extra_config': json.loads(r.extra_config_json) if r.extra_config_json else {},
+        'enabled': bool(r.enabled),
+        'last_run_at': r.last_run_at,
+        'last_status': r.last_status,
+        'last_error': r.last_error,
+        'created_at': r.created_at,
+    }
+
+
+def list_connectors(session):
+    rows = session.scalars(select(ConnectorConfig).order_by(ConnectorConfig.created_at.desc())).all()
+    return [_connector_public_dict(r) for r in rows]
+
+
+def get_connector(session, connector_id, include_secret=False):
+    r = session.get(ConnectorConfig, connector_id)
+    if not r:
+        return None
+    d = _connector_public_dict(r)
+    if include_secret:
+        d['secret'] = decrypt_secret(r.encrypted_secret) if r.encrypted_secret else ''
+    return d
+
+
+def upsert_connector(session, cfg):
+    now_str = str(dt.datetime.now())[:19]
+    existing = session.get(ConnectorConfig, cfg['connector_id'])
+    enc_sec = existing.encrypted_secret if existing else None
+    if cfg.get('secret'):
+        enc_sec = encrypt_secret(cfg['secret'])
+    stmt = pg_insert(ConnectorConfig).values(
+        connector_id=cfg['connector_id'],
+        connector_type=cfg['connector_type'],
+        name=cfg['name'],
+        url=cfg.get('url'),
+        auth_type=cfg.get('auth_type') or 'token',
+        schedule=cfg.get('schedule'),
+        mapping_json=json.dumps(cfg.get('mapping') or {}),
+        encrypted_secret=enc_sec,
+        extra_config_json=json.dumps(cfg.get('extra_config') or {}),
+        enabled=bool(cfg.get('enabled', True)),
+        created_at=now_str,
+    ).on_conflict_do_update(
+        index_elements=['connector_id'],
+        set_=dict(
+            connector_type=cfg['connector_type'],
+            name=cfg['name'],
+            url=cfg.get('url'),
+            auth_type=cfg.get('auth_type') or 'token',
+            schedule=cfg.get('schedule'),
+            mapping_json=json.dumps(cfg.get('mapping') or {}),
+            encrypted_secret=enc_sec,
+            extra_config_json=json.dumps(cfg.get('extra_config') or {}),
+            enabled=bool(cfg.get('enabled', True)),
+        ),
+    )
+    session.execute(stmt)
+    session.commit()
+    return get_connector(session, cfg['connector_id'], include_secret=False)
+
+
+def update_connector_status(session, connector_id, status, error=None):
+    r = session.get(ConnectorConfig, connector_id)
+    if r:
+        r.last_run_at = str(dt.datetime.now())[:19]
+        r.last_status = status
+        r.last_error = error
+        session.commit()
+
+
+def delete_connector(session, connector_id):
+    r = session.get(ConnectorConfig, connector_id)
+    if not r:
+        return False
+    session.delete(r)
+    session.commit()
+    return True
+
+
+def list_external_tickets(session):
+    rows = session.scalars(select(ExternalTicket).order_by(ExternalTicket.updated_at.desc())).all()
+    return [
+        {
+            'ticket_key': r.ticket_key,
+            'key': r.ticket_key,
+            'task_id': r.task_id,
+            'provider': r.provider,
+            'project_or_group': r.project_or_group,
+            'summary': r.summary,
+            'status': r.external_status,
+            'external_status': r.external_status,
+            'sync_status': r.sync_status,
+            'retry_count': r.retry_count,
+            'next_retry_at': r.next_retry_at,
+            'last_error': r.last_error,
+            'created_at': r.created_at,
+            'updated_at': r.updated_at,
+        }
+        for r in rows
+    ]
+
+
+def get_external_ticket_by_key(session, ticket_key):
+    return session.get(ExternalTicket, ticket_key)
+
+
+def get_external_ticket_by_task(session, task_id):
+    return session.scalar(select(ExternalTicket).where(ExternalTicket.task_id == task_id))
+
+
+def upsert_external_ticket(session, t_dict):
+    now_str = str(dt.datetime.now())[:19]
+    stmt = pg_insert(ExternalTicket).values(
+        ticket_key=t_dict['ticket_key'],
+        task_id=t_dict['task_id'],
+        provider=t_dict['provider'],
+        project_or_group=t_dict.get('project_or_group'),
+        summary=t_dict['summary'],
+        external_status=t_dict['external_status'],
+        sync_status=t_dict.get('sync_status', 'SYNCED'),
+        retry_count=int(t_dict.get('retry_count', 0)),
+        next_retry_at=t_dict.get('next_retry_at'),
+        last_error=t_dict.get('last_error'),
+        created_at=now_str,
+        updated_at=now_str,
+    ).on_conflict_do_update(
+        index_elements=['task_id'],
+        set_=dict(
+            ticket_key=t_dict['ticket_key'],
+            provider=t_dict['provider'],
+            project_or_group=t_dict.get('project_or_group'),
+            summary=t_dict['summary'],
+            external_status=t_dict['external_status'],
+            sync_status=t_dict.get('sync_status', 'SYNCED'),
+            retry_count=int(t_dict.get('retry_count', 0)),
+            next_retry_at=t_dict.get('next_retry_at'),
+            last_error=t_dict.get('last_error'),
+            updated_at=now_str,
+        ),
+    )
+    session.execute(stmt)
+    task = session.get(Task, t_dict['task_id'])
+    if task:
+        task.ticket_key = t_dict['ticket_key']
+    session.commit()
+
+
+def log_notification(session, channel_id, channel_type, event_type, recipient, payload, status, error=None):
+    now_str = str(dt.datetime.now())[:19]
+    session.add(NotificationLog(
+        channel_id=channel_id,
+        channel_type=channel_type,
+        event_type=event_type,
+        recipient=recipient,
+        payload_json=json.dumps(payload),
+        status=status,
+        error=error,
+        created_at=now_str,
+    ))
+    session.commit()
+
+
+def list_notification_logs(session, limit=100):
+    rows = session.scalars(select(NotificationLog).order_by(NotificationLog.id.desc()).limit(limit)).all()
+    return [
+        {
+            'id': r.id,
+            'channel_id': r.channel_id,
+            'channel_type': r.channel_type,
+            'event_type': r.event_type,
+            'recipient': r.recipient,
+            'payload': json.loads(r.payload_json),
+            'status': r.status,
+            'error': r.error,
+            'created_at': r.created_at,
         }
         for r in rows
     ]

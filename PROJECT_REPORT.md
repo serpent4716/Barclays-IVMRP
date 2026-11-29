@@ -150,20 +150,20 @@ Traceability and explainability
 
 Inbound (collect findings)
 
-- [ ] 7.1 API keys for machine clients: create, scope (`ingest:write`), rotate, revoke, last-used time. Keys shown once, stored hashed.
-- [ ] 7.2 `POST /api/v1/ingest/<source_slug>` accepts scanner payloads with an API key. Same parsers as the import screen. Idempotent with an optional `Idempotency-Key` header.
-- [ ] 7.3 SonarQube connector: pull issues and security hotspots through its web API (`/api/issues/search`, `/api/hotspots/search`) with a stored URL and token, on a schedule or on demand. Also accept SonarQube webhooks.
-- [ ] 7.4 Jenkins integration: a documented pipeline step and a ready `Jenkinsfile` snippet that posts scanner reports (Trivy, Dependency-Check, SARIF) to the ingest endpoint with the build number and job name stored as source metadata. Optional quality gate query: `GET /api/v1/gate?asset=<name>` returns pass or fail by policy.
-- [ ] 7.5 Generic pull connector framework: config (URL, auth type, schedule, mapping) and a health check per connector. Add at least one more beyond SonarQube [stretch] (for example a cloud inventory or GitHub code scanning alerts export).
+- [x] 7.1 API keys for machine clients: create, scope (`ingest:write`), rotate, revoke, last-used time. Keys shown once, stored hashed.
+- [x] 7.2 `POST /api/v1/ingest/<source_slug>` accepts scanner payloads with an API key. Same parsers as the import screen. Idempotent with an optional `Idempotency-Key` header.
+- [x] 7.3 SonarQube connector: pull issues and security hotspots through its web API (`/api/issues/search`, `/api/hotspots/search`) with a stored URL and token, on a schedule or on demand. Also accept SonarQube webhooks.
+- [x] 7.4 Jenkins integration: a documented pipeline step and a ready `Jenkinsfile` snippet that posts scanner reports (Trivy, Dependency-Check, SARIF) to the ingest endpoint with the build number and job name stored as source metadata. Optional quality gate query: `GET /api/v1/gate?asset=<name>` returns pass or fail by policy.
+- [x] 7.5 Generic pull connector framework: config (URL, auth type, schedule, mapping) and a health check per connector. Add at least one more beyond SonarQube [stretch] (for example a cloud inventory or GitHub code scanning alerts export).
 
 Outbound (ticketing and notifications)
 
-- [ ] 7.6 Ticketing adapter interface: `create`, `update`, `get_status`, `close`. Implementations: JIRA (REST v3: create issue, transition, comment, webhook for status back) and ServiceNow (Table API). Field mapping and project or assignment-group mapping per team in configuration. Replace the fake `/api/tickets` endpoint.
-- [ ] 7.7 Two-way sync: a task creates a ticket (automatic by urgency or manual button). Ticket status changes from JIRA webhook update the task. Task changes update the ticket. Ticket key stored on the task. Retry with backoff and a failure queue.
-- [ ] 7.8 Notification channels: Slack or Teams webhook, email (SMTP). Event rules (new emergency finding, SLA breach, exception pending, exception expiring). Every send logged.
-- [ ] 7.9 Integrations screen to configure connectors, keys, ticketing and notifications, with a "test connection" button.
-- [ ] 7.10 Tests only against mocks: recorded JSON payloads and a small mock server for JIRA, ServiceNow and SonarQube in `tests/fixtures/` and `tests/backend/`. No real instance, no real credentials.
-- [ ] 7.11 Secrets for connectors stored encrypted in the database (key from environment) and never returned by any API.
+- [x] 7.6 Ticketing adapter interface: `create`, `update`, `get_status`, `close`. Implementations: JIRA (REST v3: create issue, transition, comment, webhook for status back) and ServiceNow (Table API). Field mapping and project or assignment-group mapping per team in configuration. Replace the fake `/api/tickets` endpoint.
+- [x] 7.7 Two-way sync: a task creates a ticket (automatic by urgency or manual button). Ticket status changes from JIRA webhook update the task. Task changes update the ticket. Ticket key stored on the task. Retry with backoff and a failure queue.
+- [x] 7.8 Notification channels: Slack or Teams webhook, email (SMTP). Event rules (new emergency finding, SLA breach, exception pending, exception expiring). Every send logged.
+- [x] 7.9 Integrations screen to configure connectors, keys, ticketing and notifications, with a "test connection" button.
+- [x] 7.10 Tests only against mocks: recorded JSON payloads and a small mock server for JIRA, ServiceNow and SonarQube in `tests/fixtures/` and `tests/backend/`. No real instance, no real credentials.
+- [x] 7.11 Secrets for connectors stored encrypted in the database (key from environment) and never returned by any API.
 
 ## Phase 8: Metrics and reporting backend [core]
 

@@ -1301,6 +1301,174 @@ class TestIVMRPPlatform(unittest.TestCase):
         self.assertEqual(csv_res.status_code, 200)
         self.assertIn('row_hash', csv_res.get_data(as_text=True))
 
+    def test_41_api_keys_idempotent_ingest_and_jenkins_gate(self):
+        """Phase 7.1, 7.2, 7.4: Machine API keys (create/rotate/revoke), idempotent ingest, and Jenkins gate."""
+        admin_auth = self._auth_header('admin')
+
+        # Create API key (shown once, stored hashed)
+        r_k = self.client.post('/api/v1/api-keys', json={'name': 'jenkins-ci', 'scopes': ['ingest:write']}, headers=admin_auth)
+        self.assertEqual(r_k.status_code, 201)
+        raw_key = r_k.json['api_key']
+        key_id = r_k.json['key_id']
+        self.assertTrue(raw_key.startswith('ivmrp_'))
+
+        # Listing never returns raw key
+        list_res = self.client.get('/api/v1/api-keys', headers=admin_auth)
+        self.assertNotIn(raw_key, list_res.get_data(as_text=True))
+
+        # Idempotent machine ingest
+        payload = [{'cve_id': 'CVE-2023-38545', 'host': 'payment-api-prod'}]
+        hdrs = {'X-API-Key': raw_key, 'Idempotency-Key': 'jenkins-job-101'}
+        r1 = self.client.post('/api/v1/ingest/trivy-ci?build_number=101&job_name=pay-build', json={'raw_content': payload}, headers=hdrs)
+        self.assertEqual(r1.status_code, 201)
+        r2 = self.client.post('/api/v1/ingest/trivy-ci?build_number=101&job_name=pay-build', json={'raw_content': payload}, headers=hdrs)
+        self.assertEqual(r2.status_code, 200)
+        self.assertTrue(r2.json['idempotent_replay'])
+        self.assertEqual(r2.json['job_id'], r1.json['job_id'])
+
+        # Quality gate fails for payment-api-prod (has EMERGENCY finding)
+        gate = self.client.get('/api/v1/gate?asset=payment-api-prod', headers={'X-API-Key': raw_key})
+        self.assertEqual(gate.status_code, 200)
+        self.assertEqual(gate.json['status'], 'FAIL')
+
+        # Rotate & revoke
+        r_rot = self.client.post(f'/api/v1/api-keys/{key_id}/rotate', headers=admin_auth)
+        self.assertEqual(r_rot.status_code, 201)
+        new_key = r_rot.json['api_key']
+        new_id = r_rot.json['key_id']
+        # Old key is now revoked
+        self.assertEqual(self.client.post('/api/v1/ingest/trivy-ci', json={'raw_content': payload}, headers={'X-API-Key': raw_key}).status_code, 401)
+        self.assertEqual(self.client.delete(f'/api/v1/api-keys/{new_id}', headers=admin_auth).status_code, 200)
+
+    def test_42_connectors_encrypted_secrets_and_mocked_sonarqube_github(self):
+        """Phase 7.3, 7.5, 7.10, 7.11: Encrypted connector secrets, SonarQube & GitHub pull, and webhook."""
+        import json
+        from unittest.mock import patch
+        from backend.app.db.session import get_session
+        from backend.app.db.models import ConnectorConfig
+
+        admin_auth = self._auth_header('admin')
+        secret_tok = 'sqp_synthetic_connector_token_999'
+        r_cfg = self.client.post('/api/v1/connectors', json={
+            'connector_id': 'sonar-prod',
+            'connector_type': 'sonarqube',
+            'name': 'SonarQube Prod',
+            'url': 'http://mock-sonar.local',
+            'mapping': {'payment-api': 'payment-api-prod', 'default_host': 'payment-api-prod'},
+            'secret': secret_tok,
+        }, headers=admin_auth)
+        self.assertEqual(r_cfg.status_code, 201)
+        self.assertNotIn(secret_tok, r_cfg.get_data(as_text=True))
+        self.assertEqual(r_cfg.json['secret_masked'], '****')
+
+        # Secret stored encrypted in DB
+        s = get_session()
+        try:
+            row = s.get(ConnectorConfig, 'sonar-prod')
+            self.assertTrue(row.encrypted_secret.startswith('enc:v1:'))
+            self.assertNotIn(secret_tok, row.encrypted_secret)
+        finally:
+            s.close()
+
+        with open(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'fixtures', 'mock_sonarqube.json'), 'r') as f:
+            mock_sonar = json.load(f)
+
+        def _mock_sonar_get(url, headers, timeout=10):
+            if 'system/status' in url:
+                return {'status': 'UP'}
+            if 'issues/search' in url:
+                return {'issues': mock_sonar['issues']}
+            return {'hotspots': mock_sonar['hotspots']}
+
+        with patch('app.integrations.connectors._http_get_json', side_effect=_mock_sonar_get):
+            t_res = self.client.post('/api/v1/connectors/sonar-prod/test', headers=admin_auth)
+            self.assertEqual(t_res.status_code, 200)
+            self.assertTrue(t_res.json['ok'])
+
+            p_res = self.client.post('/api/v1/connectors/sonar-prod/pull', headers=admin_auth)
+            self.assertEqual(p_res.status_code, 200)
+            self.assertEqual(p_res.json['records_pulled'], 2)
+
+        # GitHub Code Scanning connector pull
+        self.client.post('/api/v1/connectors', json={
+            'connector_id': 'gh-cs',
+            'connector_type': 'github_code_scanning',
+            'name': 'GitHub Alerts',
+            'url': 'http://mock-gh.local/alerts',
+            'secret': 'ghp_mock_connector_1234',
+        }, headers=admin_auth)
+        with patch('app.integrations.connectors._http_get_json', return_value=[
+            {'number': 7, 'rule': {'id': 'js/sql-injection', 'security_severity_level': 'high', 'description': 'SQLi'}, 'repository': {'name': 'payment-api'}, 'created_at': '2026-11-26T00:00:00Z'}
+        ]):
+            gh_pull = self.client.post('/api/v1/connectors/gh-cs/pull', headers=admin_auth)
+            self.assertEqual(gh_pull.status_code, 200)
+            self.assertEqual(gh_pull.json['records_pulled'], 1)
+
+        # SonarQube webhook
+        wh = self.client.post('/api/v1/webhooks/sonarqube', json={'project': {'key': 'payment-api-prod'}, 'status': 'SUCCESS'})
+        self.assertEqual(wh.status_code, 202)
+
+    def test_43_ticketing_two_way_sync_retry_and_notifications(self):
+        """Phase 7.6, 7.7, 7.8, 7.10: JIRA/ServiceNow adapters, two-way webhook sync, retry queue, and Slack/SMTP logs."""
+        import json
+        from unittest.mock import patch
+
+        admin_auth = self._auth_header('admin')
+        analyst_auth = self._auth_header('analyst')
+
+        self.client.post('/api/v1/connectors', json={
+            'connector_id': 'jira-prod',
+            'connector_type': 'jira',
+            'name': 'JIRA Cloud',
+            'url': 'http://mock-jira.local',
+            'mapping': {'team_projects': {'backend-dev-team': 'PAY'}, 'default_project': 'SEC'},
+            'secret': 'jira_mock_tok',
+        }, headers=admin_auth)
+
+        tasks = self.client.get('/api/tasks', headers=analyst_auth).json
+        tid = tasks[0]['task_id']
+
+        # 1. Simulated outage -> queued as PENDING_RETRY
+        with patch('app.integrations.ticketing._http_json', side_effect=OSError('connection refused')):
+            r_fail = self.client.post(f'/api/v1/tasks/{tid}/ticket', json={'provider': 'jira'}, headers=analyst_auth)
+            self.assertEqual(r_fail.status_code, 202)
+            self.assertEqual(r_fail.json['sync_status'], 'PENDING_RETRY')
+
+        # 2. Retry succeeds with mock JIRA fixture
+        with open(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'fixtures', 'mock_jira.json'), 'r') as f:
+            mock_jira = json.load(f)
+        with patch('app.integrations.ticketing._http_json', return_value=mock_jira):
+            r_ret = self.client.post('/api/v1/tickets/retry', headers=analyst_auth)
+            self.assertEqual(r_ret.status_code, 200)
+            self.assertGreaterEqual(r_ret.json['succeeded'], 1)
+
+        # 3. Persisted /api/tickets returns real ticket
+        tks = self.client.get('/api/tickets', headers=analyst_auth).json
+        self.assertTrue(any(x['ticket_key'] == 'SEC-404' for x in tks))
+
+        # 4. JIRA webhook updates task status
+        wh = self.client.post('/api/v1/webhooks/jira', json={'ticket_key': 'SEC-404', 'status': 'Done'})
+        self.assertEqual(wh.status_code, 200)
+        self.assertEqual(wh.json['task_status'], 'REMEDIATED')
+
+        # 5. Slack notification channel + audit log
+        self.client.post('/api/v1/connectors', json={
+            'connector_id': 'slack-secops',
+            'connector_type': 'slack',
+            'name': 'Slack SecOps',
+            'url': 'http://mock-slack.local/webhook',
+            'extra_config': {'events': ['new_emergency', 'sla_breach']},
+            'secret': 'slack_mock',
+        }, headers=admin_auth)
+        with patch('urllib.request.urlopen'):
+            n_res = self.client.post('/api/v1/notifications/send', json={
+                'event_type': 'new_emergency', 'title': 'Emergency CVE', 'message': 'Patch immediately',
+            }, headers=analyst_auth)
+            self.assertEqual(n_res.status_code, 200)
+        logs = self.client.get('/api/v1/notifications/logs', headers=analyst_auth).json['logs']
+        self.assertGreaterEqual(len(logs), 1)
+        self.assertEqual(logs[0]['status'], 'SENT')
+
 
 if __name__ == '__main__':
     unittest.main()
