@@ -59,11 +59,11 @@ describe('Phase 9 React Frontend', () => {
       '/api/v1/metrics/health': { connectors: [] },
     });
 
-    expect(screen.getByText('Barclays IVMRP')).toBeInTheDocument();
+    expect(screen.getByText('Sign in to IVMRP')).toBeInTheDocument();
     const results = await axe.run(container);
     expect(results.violations).toEqual([]);
 
-    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await user.click(screen.getByRole('button', { name: 'Sign In to Workspace' }));
     await waitFor(() => expect(screen.getByText('Operational Overview')).toBeInTheDocument());
   });
 

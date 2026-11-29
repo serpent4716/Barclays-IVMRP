@@ -1,0 +1,337 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Executive Risk Posture (Dark) — IVMRP</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#10B981',
+        'on-primary': '#090A0F',
+        'primary-hover': '#34D399',
+        'accent-violet': '#8B5CF6',
+        'light-page-bg': '#F3F4F8',
+        'light-surface': '#FFFFFF',
+        'light-on-surface': '#0F172A',
+        'light-surface-raised': '#F8FAFC',
+        'light-surface-subtle': '#F1F5F9',
+        'light-muted': '#475569',
+        'light-border': '#E2E8F0',
+        'light-critical': '#DC2626',
+        'light-on-critical': '#FFFFFF',
+        'light-critical-container': '#FEE2E2',
+        'light-on-critical-container': '#CB2323',
+        'light-high': '#B45309',
+        'light-on-high': '#FFFFFF',
+        'light-high-container': '#FEF3C7',
+        'light-on-high-container': '#B45309',
+        'light-medium': '#047857',
+        'light-on-medium': '#FFFFFF',
+        'light-medium-container': '#D1FAE5',
+        'light-on-medium-container': '#047857',
+        'light-low': '#475569',
+        'light-on-low': '#FFFFFF',
+        'light-low-container': '#F1F5F9',
+        'light-on-low-container': '#475569',
+        'light-verified': '#047857',
+        'light-on-verified': '#FFFFFF',
+        'light-verified-container': '#D1FAE5',
+        'light-on-verified-container': '#047857',
+        'dark-page-bg': '#090A0F',
+        'dark-surface': '#11131B',
+        'dark-on-surface': '#F1F5F9',
+        'dark-surface-raised': '#181B26',
+        'dark-surface-subtle': '#1E2230',
+        'dark-muted': '#8B95A8',
+        'dark-border': '#232738',
+        'dark-critical': '#FB7185',
+        'dark-on-critical': '#090A0F',
+        'dark-critical-container': '#33101B',
+        'dark-on-critical-container': '#FB7185',
+        'dark-high': '#FBBF24',
+        'dark-on-high': '#090A0F',
+        'dark-high-container': '#2F2106',
+        'dark-on-high-container': '#FBBF24',
+        'dark-medium': '#34D399',
+        'dark-on-medium': '#090A0F',
+        'dark-medium-container': '#062C22',
+        'dark-on-medium-container': '#34D399',
+        'dark-low': '#8B95A8',
+        'dark-on-low': '#090A0F',
+        'dark-low-container': '#181B26',
+        'dark-on-low-container': '#8B95A8',
+        'dark-verified': '#34D399',
+        'dark-on-verified': '#090A0F',
+        'dark-verified-container': '#062C22',
+        'dark-on-verified-container': '#34D399',
+        'dark-violet-container': '#21163A',
+        'dark-on-violet-container': '#A78BFA',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '16px',
+        'md': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '16px',
+        'lg': '24px',
+        'xl': '32px',
+        '2xl': '48px',
+      },
+      fontFamily: {
+        'headline': ['"Alata"', 'sans-serif'],
+        'title': ['"Alata"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'headline-md': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'headline-sm': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '400' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-page-bg dark:bg-dark-page-bg text-light-on-surface dark:text-dark-on-surface font-body min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <header class="sticky top-0 z-20 bg-dark-page-bg/95 border-b border-dark-border px-lg py-sm">
+    <div class="max-w-[1440px] mx-auto flex items-center justify-between gap-md">
+      <div class="flex items-center gap-lg">
+        <div class="flex items-center gap-sm">
+          <div class="w-xl h-xl rounded-sm bg-dark-medium-container border border-primary/40 flex items-center justify-center text-dark-on-medium-container">
+            <svg class="w-md h-md" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 2L4 5.5V11.5C4 16.8 7.4 21.6 12 23C16.6 21.6 20 16.8 20 11.5V5.5L12 2Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>
+              <path d="M9 12L11 14L15 10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+          </div>
+          <span class="font-headline text-title-md">IVMRP</span>
+        </div>
+
+        <nav aria-label="Primary navigation" class="hidden md:flex items-center gap-xs p-xs rounded-full bg-dark-surface border border-dark-border">
+          <a href="../executive-risk-posture-dark/ExecutiveRiskPostureDark.html" aria-current="page" class="px-md py-xs rounded-full bg-dark-surface-raised text-dark-on-surface text-label-sm font-label">Posture</a>
+          <a href="../operational-overview-light/OperationalOverviewLight.html" class="px-md py-xs rounded-full text-dark-muted hover:text-dark-on-surface text-label-sm font-label">Overview</a>
+          <a href="../findings-list-light/FindingsListLight.html" class="px-md py-xs rounded-full text-dark-muted hover:text-dark-on-surface text-label-sm font-label">Findings</a>
+          <a href="../attack-paths/AttackPaths.html" class="px-md py-xs rounded-full text-dark-muted hover:text-dark-on-surface text-label-sm font-label">Attack Paths</a>
+        </nav>
+      </div>
+
+      <div class="flex items-center gap-sm">
+        <button type="button" class="hidden sm:flex items-center justify-between gap-lg px-md py-xs rounded-sm bg-dark-surface border border-dark-border text-dark-muted text-body-sm">
+          <span class="flex items-center gap-sm"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">search</span>Jump to CVE, asset, or FND...</span>
+          <kbd class="font-mono text-mono-sm px-xs rounded bg-dark-surface-raised border border-dark-border text-dark-on-surface">⌘K</kbd>
+        </button>
+        <button id="theme-toggle" type="button" aria-label="Toggle light and dark mode" class="inline-flex items-center justify-center w-xl h-xl rounded-sm border border-dark-border bg-dark-surface text-dark-muted">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">light_mode</span>
+        </button>
+        <span class="px-sm py-xs rounded-full bg-dark-violet-container text-dark-on-violet-container text-label-sm font-label">Executive</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 w-full max-w-[1440px] mx-auto p-lg flex flex-col gap-md">
+    <div class="flex flex-wrap items-end justify-between gap-md">
+      <div>
+        <span class="font-mono text-mono-sm text-dark-medium uppercase block mb-xs">Enterprise Risk Posture · Live Snapshot</span>
+        <h1 class="font-headline text-headline-lg">Banking Exposure &amp; Crown-Jewel Telemetry</h1>
+      </div>
+      <div class="flex items-center gap-sm">
+        <button type="button" class="px-md py-sm rounded-sm bg-dark-surface border border-dark-border text-label-lg font-label">Last 90 days</button>
+        <button type="button" class="inline-flex items-center gap-sm px-md py-sm rounded-sm bg-primary text-on-primary hover:bg-primary-hover text-label-lg font-label">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">auto_awesome</span>
+          AI Board Brief
+        </button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-md">
+      <article class="lg:col-span-4 bg-dark-surface border border-dark-border rounded p-md flex flex-col justify-between gap-md">
+        <div class="flex items-center justify-between">
+          <span class="text-label-lg font-label text-dark-muted">Aggregate Risk Index</span>
+          <span class="inline-flex items-center gap-xs px-sm py-xs rounded-full bg-dark-verified-container text-dark-on-verified-container font-mono text-mono-sm">
+            <span class="material-symbols-outlined text-[14px]" aria-hidden="true">south_east</span>-18% vs Q3
+          </span>
+        </div>
+        <div class="flex items-baseline gap-sm">
+          <span class="font-headline text-headline-lg tabular-nums">1,240</span>
+          <span class="text-body-sm text-dark-muted">points across 5 critical assets</span>
+        </div>
+        <div class="grid grid-cols-12 gap-xs items-end h-xl pt-sm border-t border-dark-border">
+          <div class="bg-dark-surface-raised rounded h-[85%]"></div>
+          <div class="bg-dark-surface-raised rounded h-[92%]"></div>
+          <div class="bg-dark-surface-raised rounded h-[78%]"></div>
+          <div class="bg-dark-surface-raised rounded h-[70%]"></div>
+          <div class="bg-dark-surface-raised rounded h-[66%]"></div>
+          <div class="bg-primary/40 rounded h-[60%]"></div>
+          <div class="bg-primary/50 rounded h-[58%]"></div>
+          <div class="bg-primary/70 rounded h-[54%]"></div>
+          <div class="bg-primary/80 rounded h-[48%]"></div>
+          <div class="bg-primary/90 rounded h-[44%]"></div>
+          <div class="bg-primary rounded h-[40%]"></div>
+          <div class="bg-primary rounded h-[36%]"></div>
+        </div>
+      </article>
+
+      <article class="lg:col-span-8 bg-dark-surface border border-dark-border rounded p-md flex flex-col justify-between gap-sm">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="font-headline text-title-md">Risk Trajectory</h2>
+            <p class="text-body-sm text-dark-muted">Synthetic baseline history vs. live telemetry snapshots</p>
+          </div>
+          <div class="flex items-center gap-md text-body-sm">
+            <span class="inline-flex items-center gap-xs text-dark-muted"><span class="w-md border-t-2 border-dashed border-dark-muted"></span>Baseline</span>
+            <span class="inline-flex items-center gap-xs text-dark-medium"><span class="w-md border-t-2 border-primary"></span>Live</span>
+          </div>
+        </div>
+        <svg viewBox="0 0 700 140" class="w-full h-[140px]" role="img" aria-label="Risk trajectory chart">
+          <line x1="36" y1="20" x2="680" y2="20" stroke="#232738" stroke-width="1"></line>
+          <line x1="36" y1="60" x2="680" y2="60" stroke="#232738" stroke-width="1"></line>
+          <line x1="36" y1="100" x2="680" y2="100" stroke="#232738" stroke-width="1"></line>
+          <text x="28" y="24" text-anchor="end" fill="#8B95A8" class="text-[10px] font-mono">1.6k</text>
+          <text x="28" y="64" text-anchor="end" fill="#8B95A8" class="text-[10px] font-mono">1.3k</text>
+          <text x="28" y="104" text-anchor="end" fill="#8B95A8" class="text-[10px] font-mono">1.0k</text>
+          <polyline fill="none" stroke="#8B95A8" stroke-width="2" stroke-dasharray="4 4" points="50,32 150,38 250,30 350,52"></polyline>
+          <polyline fill="none" stroke="#10B981" stroke-width="2.5" points="350,52 430,66 510,76 590,82 670,86"></polyline>
+          <circle cx="350" cy="52" r="4" fill="#10B981"></circle>
+          <circle cx="670" cy="86" r="5" fill="#34D399"></circle>
+        </svg>
+      </article>
+
+      <article class="lg:col-span-5 bg-dark-surface border border-dark-border rounded p-md flex flex-col justify-between gap-md">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="font-headline text-title-md">Crown-Jewel Attack Paths</h2>
+            <p class="text-body-sm text-dark-muted">3 active paths · Fix FND-000007 to cut 2</p>
+          </div>
+          <span class="px-sm py-xs rounded-full bg-dark-critical-container text-dark-on-critical-container font-mono text-mono-sm">3 Active</span>
+        </div>
+        <div class="p-md rounded-sm bg-dark-surface-raised border border-dark-border flex flex-col gap-sm">
+          <div class="flex items-center justify-between text-body-sm">
+            <span class="font-mono text-dark-on-critical-container">Path #1 · Risk 98</span>
+            <span class="font-mono text-dark-muted">3 hops</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-xs font-mono text-mono-sm">
+            <span class="px-sm py-xs rounded-sm bg-dark-surface border border-dark-border">Internet</span>
+            <span>→</span>
+            <span class="px-sm py-xs rounded-sm bg-dark-critical-container text-dark-on-critical-container">lb-prod</span>
+            <span>→</span>
+            <span class="px-sm py-xs rounded-sm bg-dark-critical-container text-dark-on-critical-container">payment-api</span>
+            <span>→</span>
+            <span class="px-sm py-xs rounded-sm bg-dark-high-container text-dark-on-high-container">core-db-prod</span>
+          </div>
+        </div>
+        <div class="flex items-center justify-between pt-sm border-t border-dark-border text-body-sm">
+          <span class="text-dark-muted">Choke point: <span class="font-mono text-dark-on-surface">FND-000007</span></span>
+          <a href="../attack-paths/AttackPaths.html" class="font-label text-dark-medium hover:underline">Simulate fix →</a>
+        </div>
+      </article>
+
+      <div class="lg:col-span-3 flex flex-col gap-md">
+        <article class="flex-1 bg-dark-surface border border-dark-border rounded p-md flex flex-col justify-between">
+          <div class="flex items-center justify-between">
+            <span class="text-body-sm text-dark-muted">SLA Compliance</span>
+            <span class="px-sm py-xs rounded-full bg-dark-high-container text-dark-on-high-container font-mono text-mono-sm">MTTR 9.4d</span>
+          </div>
+          <div class="flex items-baseline justify-between mt-sm">
+            <span class="font-headline text-headline-lg tabular-nums">61%</span>
+            <span class="text-body-sm text-dark-muted">Target 85%</span>
+          </div>
+          <div class="w-full h-xs rounded-full bg-dark-surface-raised overflow-hidden mt-sm">
+            <div class="h-full bg-dark-high w-[61%] rounded-full"></div>
+          </div>
+        </article>
+
+        <article class="flex-1 bg-dark-surface border border-dark-border rounded p-md flex flex-col justify-between">
+          <div class="flex items-center justify-between">
+            <span class="text-body-sm text-dark-muted">Accepted Exceptions</span>
+            <span class="px-sm py-xs rounded-full bg-dark-violet-container text-dark-on-violet-container font-mono text-mono-sm">148 residual</span>
+          </div>
+          <div class="flex items-baseline justify-between mt-sm">
+            <span class="font-headline text-headline-lg tabular-nums">4</span>
+            <span class="text-body-sm text-dark-muted">Compensating controls</span>
+          </div>
+        </article>
+      </div>
+
+      <article class="lg:col-span-4 bg-dark-surface border border-dark-border rounded p-md flex flex-col gap-sm">
+        <div class="flex items-center justify-between">
+          <h2 class="font-headline text-title-md">Top Risky Assets</h2>
+          <span class="text-body-sm text-dark-muted">Max / Total</span>
+        </div>
+        <div class="flex flex-col divide-y divide-dark-border">
+          <div class="py-sm flex items-center justify-between">
+            <div>
+              <span class="font-mono text-mono-sm block">payment-api-prod</span>
+              <span class="text-body-sm text-dark-muted">Finance · Payment Processing</span>
+            </div>
+            <div class="font-mono text-mono-sm tabular-nums"><span class="text-dark-on-critical-container">100</span> / 412</div>
+          </div>
+          <div class="py-sm flex items-center justify-between">
+            <div>
+              <span class="font-mono text-mono-sm block">lb-prod</span>
+              <span class="text-body-sm text-dark-muted">Infrastructure · Edge</span>
+            </div>
+            <div class="font-mono text-mono-sm tabular-nums"><span class="text-dark-on-critical-container">91</span> / 298</div>
+          </div>
+          <div class="py-sm flex items-center justify-between">
+            <div>
+              <span class="font-mono text-mono-sm block">core-db-prod</span>
+              <span class="text-body-sm text-dark-muted">Finance · Core Banking</span>
+            </div>
+            <div class="font-mono text-mono-sm tabular-nums"><span class="text-dark-on-high-container">84</span> / 264</div>
+          </div>
+        </div>
+      </article>
+    </div>
+
+    <section class="bg-dark-surface-raised border border-primary/30 rounded p-md flex flex-wrap items-center justify-between gap-md">
+      <div class="flex items-start gap-sm max-w-4xl">
+        <span class="material-symbols-outlined text-[20px] text-dark-medium shrink-0" aria-hidden="true">auto_awesome</span>
+        <p class="text-body-md leading-relaxed">
+          <span class="font-label text-dark-medium">Board Brief (Gemini 2.5 Pro):</span> Aggregate risk fell 18% to 1,240 following edge patching, but 3 active paths still reach <span class="font-mono">core-db-prod</span>. Prioritizing <span class="font-mono">FND-000007</span> on <span class="font-mono">lb-prod</span> removes 2 of 3 crown-jewel paths immediately.
+        </p>
+      </div>
+      <span class="font-mono text-mono-sm text-dark-muted">FND-000001 · FND-000007 · FND-000021</span>
+    </section>
+  </main>
+  <script>
+    document.getElementById('theme-toggle').addEventListener('click', () => document.documentElement.classList.toggle('dark'));
+  </script>
+
+
+</body></html>

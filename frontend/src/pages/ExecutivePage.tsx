@@ -29,11 +29,12 @@ export function ExecutivePage() {
     <>
       <div className="page-header">
         <div>
-          <h1>Executive Risk Posture</h1>
+          <span className="page-eyebrow">Enterprise Risk Posture · Live Snapshot</span>
+          <h1>Banking Exposure &amp; Crown-Jewel Telemetry</h1>
           <p className="page-sub">Outcome-focused governance, risk reduction, and crown-jewel exposure (Read-only)</p>
         </div>
         <button type="button" className="btn btn-primary" onClick={() => summaryMut.mutate()} disabled={summaryMut.isPending}>
-          {summaryMut.isPending ? 'Generating...' : 'Generate AI Board Summary'}
+          {summaryMut.isPending ? 'Generating...' : 'AI Board Brief'}
         </button>
       </div>
 
@@ -67,25 +68,25 @@ export function ExecutivePage() {
         </div>
       </div>
 
-      <div className="grid grid-2">
-        <div className="card">
+      <div className="bento-12">
+        <div className="card col-4">
           <h2>Risk Trend Over Time</h2>
           <Line
             data={{
-              labels: trend.map((s) => `${s.snapshot_date}${s.is_synthetic ? ' (synthetic demo history)' : ''}`),
+              labels: trend.map((s) => `${s.snapshot_date}${s.is_synthetic ? ' (synthetic)' : ''}`),
               datasets: [
-                { label: 'Total Risk', data: trend.map((s) => Number(s.total_risk)), borderColor: '#00aeef', tension: 0.25 },
-                { label: 'Exposed Risk', data: trend.map((s) => Number(s.exposed_risk)), borderColor: '#dc2626', tension: 0.25 },
+                { label: 'Total Risk', data: trend.map((s) => Number(s.total_risk)), borderColor: '#10B981', tension: 0.25 },
+                { label: 'Exposed Risk', data: trend.map((s) => Number(s.exposed_risk)), borderColor: '#FB7185', tension: 0.25 },
               ],
             }}
           />
         </div>
-        <div className="card">
+        <div className="card col-8">
           <h2>Business-Service Heatmap</h2>
           <Bar
             data={{
               labels: services.slice(0, 6).map((s) => String(s.business_service)),
-              datasets: [{ label: 'Total Risk', data: services.slice(0, 6).map((s) => Number(s.total_risk)), backgroundColor: '#00395d' }],
+              datasets: [{ label: 'Total Risk', data: services.slice(0, 6).map((s) => Number(s.total_risk)), backgroundColor: '#10B981' }],
             }}
           />
         </div>

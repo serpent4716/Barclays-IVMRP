@@ -1,0 +1,260 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Finding Detail Drawer — IVMRP</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#10B981',
+        'on-primary': '#090A0F',
+        'primary-hover': '#34D399',
+        'accent-violet': '#8B5CF6',
+        'light-page-bg': '#F3F4F8',
+        'light-surface': '#FFFFFF',
+        'light-on-surface': '#0F172A',
+        'light-surface-raised': '#F8FAFC',
+        'light-surface-subtle': '#F1F5F9',
+        'light-muted': '#475569',
+        'light-border': '#E2E8F0',
+        'light-critical': '#DC2626',
+        'light-on-critical': '#FFFFFF',
+        'light-critical-container': '#FEE2E2',
+        'light-on-critical-container': '#CB2323',
+        'light-high': '#B45309',
+        'light-on-high': '#FFFFFF',
+        'light-high-container': '#FEF3C7',
+        'light-on-high-container': '#B45309',
+        'light-medium': '#047857',
+        'light-on-medium': '#FFFFFF',
+        'light-medium-container': '#D1FAE5',
+        'light-on-medium-container': '#047857',
+        'light-low': '#475569',
+        'light-on-low': '#FFFFFF',
+        'light-low-container': '#F1F5F9',
+        'light-on-low-container': '#475569',
+        'light-verified': '#047857',
+        'light-on-verified': '#FFFFFF',
+        'light-verified-container': '#D1FAE5',
+        'light-on-verified-container': '#047857',
+        'dark-page-bg': '#090A0F',
+        'dark-surface': '#11131B',
+        'dark-on-surface': '#F1F5F9',
+        'dark-surface-raised': '#181B26',
+        'dark-surface-subtle': '#1E2230',
+        'dark-muted': '#8B95A8',
+        'dark-border': '#232738',
+        'dark-critical': '#FB7185',
+        'dark-on-critical': '#090A0F',
+        'dark-critical-container': '#33101B',
+        'dark-on-critical-container': '#FB7185',
+        'dark-high': '#FBBF24',
+        'dark-on-high': '#090A0F',
+        'dark-high-container': '#2F2106',
+        'dark-on-high-container': '#FBBF24',
+        'dark-medium': '#34D399',
+        'dark-on-medium': '#090A0F',
+        'dark-medium-container': '#062C22',
+        'dark-on-medium-container': '#34D399',
+        'dark-low': '#8B95A8',
+        'dark-on-low': '#090A0F',
+        'dark-low-container': '#181B26',
+        'dark-on-low-container': '#8B95A8',
+        'dark-verified': '#34D399',
+        'dark-on-verified': '#090A0F',
+        'dark-verified-container': '#062C22',
+        'dark-on-verified-container': '#34D399',
+        'dark-violet-container': '#21163A',
+        'dark-on-violet-container': '#A78BFA',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '16px',
+        'md': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '16px',
+        'lg': '24px',
+        'xl': '32px',
+        '2xl': '48px',
+      },
+      fontFamily: {
+        'headline': ['"Alata"', 'sans-serif'],
+        'title': ['"Alata"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'headline-md': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'headline-sm': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '400' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-dark-page-bg text-dark-on-surface font-body min-h-[1024px] flex relative" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Background Obsidian Bento Findings (Dimmed) -->
+  <div class="flex-1 flex flex-col min-w-0 pointer-events-none">
+    <header class="bg-dark-page-bg border-b border-dark-border px-lg py-sm flex items-center justify-between">
+      <span class="font-headline text-title-md">IVMRP / Findings / FND-000001</span>
+      <span class="px-sm py-xs rounded-full bg-dark-medium-container text-dark-on-medium-container text-label-sm">Analyst</span>
+    </header>
+    <main class="p-lg">
+      <h1 class="font-headline text-headline-lg mb-md">Prioritized Findings</h1>
+      <div class="bg-dark-surface border border-dark-border rounded p-md flex flex-col gap-sm font-mono text-mono-sm">
+        <div class="py-sm border-b border-dark-border flex justify-between"><span>FND-000001 · CVE-2021-44228</span><span>payment-api-prod · 100</span></div>
+        <div class="py-sm border-b border-dark-border flex justify-between"><span>FND-000007 · CVE-2023-4966</span><span>lb-prod · 91</span></div>
+        <div class="py-sm flex justify-between"><span>FND-000021 · Secret exposure</span><span>payments-service · 88</span></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- 560px Obsidian Slide-Over Finding Detail Drawer -->
+  <aside aria-label="Finding Detail Drawer" class="w-full max-w-[560px] min-h-[1024px] bg-dark-surface border-l border-dark-border shadow-2xl flex flex-col z-30" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <header class="p-lg border-b border-dark-border flex items-start justify-between gap-md sticky top-0 bg-dark-surface z-10">
+      <div class="flex flex-col gap-xs">
+        <div class="flex items-center gap-sm">
+          <span class="font-mono text-mono-md text-dark-medium">FND-000001</span>
+          <span class="px-sm py-xs rounded-full bg-dark-critical-container text-dark-on-critical-container text-label-sm font-label">EMERGENCY</span>
+        </div>
+        <h2 class="font-headline text-headline-sm">CVE-2021-44228 · Apache Log4j2 RCE (Log4Shell)</h2>
+      </div>
+      <div class="flex items-center gap-sm shrink-0">
+        <div class="relative w-2xl h-2xl flex items-center justify-center">
+          <svg class="w-2xl h-2xl -rotate-90" viewBox="0 0 48 48" aria-hidden="true">
+            <circle cx="24" cy="24" r="20" fill="none" stroke="#232738" stroke-width="4"></circle>
+            <circle cx="24" cy="24" r="20" fill="none" stroke="#FB7185" stroke-width="4" stroke-dasharray="125.6" stroke-dashoffset="0"></circle>
+          </svg>
+          <span class="absolute font-label text-label-lg tabular-nums">100</span>
+        </div>
+        <a href="../findings-list-light/FindingsListLight.html" aria-label="Close drawer" class="inline-flex items-center justify-center w-xl h-xl rounded-sm border border-dark-border text-dark-muted hover:text-dark-on-surface">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+        </a>
+      </div>
+    </header>
+
+    <div class="p-lg flex flex-col gap-lg">
+      <!-- a) Why panel -->
+      <section class="bg-dark-surface-raised border border-dark-border rounded p-md flex flex-col gap-sm">
+        <div class="flex items-center justify-between">
+          <h3 class="font-headline text-title-md">Why this priority</h3>
+          <span class="text-label-sm font-label text-dark-muted">Deterministic rules</span>
+        </div>
+        <ul class="flex flex-col gap-xs text-body-sm">
+          <li class="flex items-start gap-sm"><span class="material-symbols-outlined text-[16px] text-dark-medium shrink-0 mt-0" aria-hidden="true">rule</span><span>Matched ownership rule #3: <span class="font-mono">java-library</span> → <span class="font-mono">backend-dev-team</span></span></li>
+          <li class="flex items-start gap-sm"><span class="material-symbols-outlined text-[16px] text-dark-critical shrink-0 mt-0" aria-hidden="true">schedule</span><span>SLA: EMERGENCY (3 days) · Due Nov 30, 2026 (2 days left)</span></li>
+          <li class="flex items-start gap-sm"><span class="material-symbols-outlined text-[16px] text-dark-critical shrink-0 mt-0" aria-hidden="true">hub</span><span>On 2 attack paths reaching <span class="font-mono">core-db-prod</span></span></li>
+          <li class="flex items-start gap-sm"><span class="material-symbols-outlined text-[16px] text-dark-critical shrink-0 mt-0" aria-hidden="true">public</span><span>KEV listed and internet-facing, escalated to EMERGENCY</span></li>
+        </ul>
+      </section>
+
+      <!-- b) Risk factor breakdown -->
+      <section class="flex flex-col gap-sm">
+        <h3 class="font-headline text-title-md">Risk factor breakdown</h3>
+        <div class="bg-dark-surface-raised border border-dark-border rounded p-md flex flex-col gap-sm text-body-sm">
+          <div class="grid grid-cols-[140px_1fr_52px] items-center gap-sm"><span>CVSS v3.1 (10.0)</span><div class="h-sm rounded-full bg-dark-surface overflow-hidden"><div class="h-full bg-primary w-full"></div></div><span class="text-right font-mono text-mono-sm">25/25</span></div>
+          <div class="grid grid-cols-[140px_1fr_52px] items-center gap-sm"><span>CISA KEV (Yes)</span><div class="h-sm rounded-full bg-dark-surface overflow-hidden"><div class="h-full bg-dark-critical w-full"></div></div><span class="text-right font-mono text-mono-sm">15/15</span></div>
+          <div class="grid grid-cols-[140px_1fr_52px] items-center gap-sm"><span>EPSS (0.97)</span><div class="h-sm rounded-full bg-dark-surface overflow-hidden"><div class="h-full bg-dark-critical w-[97%]"></div></div><span class="text-right font-mono text-mono-sm">15/15</span></div>
+          <div class="grid grid-cols-[140px_1fr_52px] items-center gap-sm"><span>Internet Exposure</span><div class="h-sm rounded-full bg-dark-surface overflow-hidden"><div class="h-full bg-dark-high w-full"></div></div><span class="text-right font-mono text-mono-sm">15/15</span></div>
+          <div class="grid grid-cols-[140px_1fr_52px] items-center gap-sm"><span>Asset Criticality</span><div class="h-sm rounded-full bg-dark-surface overflow-hidden"><div class="h-full bg-dark-high w-full"></div></div><span class="text-right font-mono text-mono-sm">10/10</span></div>
+          <div class="grid grid-cols-[140px_1fr_52px] items-center gap-sm"><span>Sensitive Data</span><div class="h-sm rounded-full bg-dark-surface overflow-hidden"><div class="h-full bg-primary w-full"></div></div><span class="text-right font-mono text-mono-sm">8/8</span></div>
+          <div class="grid grid-cols-[140px_1fr_52px] items-center gap-sm"><span>Regulatory (PCI)</span><div class="h-sm rounded-full bg-dark-surface overflow-hidden"><div class="h-full bg-primary w-full"></div></div><span class="text-right font-mono text-mono-sm">6/6</span></div>
+          <div class="grid grid-cols-[140px_1fr_52px] items-center gap-sm"><span>Attack Path</span><div class="h-sm rounded-full bg-dark-surface overflow-hidden"><div class="h-full bg-dark-critical w-full"></div></div><span class="text-right font-mono text-mono-sm">6/6</span></div>
+        </div>
+      </section>
+
+      <!-- c) Masked secret card -->
+      <section class="flex flex-col gap-sm">
+        <div class="flex items-center justify-between">
+          <h3 class="font-headline text-title-md">Masked secret card (FND-000021)</h3>
+          <span class="px-sm py-xs rounded-full bg-dark-high-container text-dark-on-high-container text-label-sm font-label">value hidden by policy</span>
+        </div>
+        <div class="bg-dark-surface-raised border border-dark-border rounded p-md flex flex-col gap-sm text-body-sm">
+          <div class="flex items-center justify-between px-sm py-xs rounded-sm bg-dark-surface border border-dark-border">
+            <span class="font-mono text-mono-md">************</span>
+            <span class="text-dark-muted">Validity: active</span>
+          </div>
+          <div class="grid grid-cols-2 gap-xs">
+            <div><span class="text-dark-muted">Type:</span> Cloud access key</div>
+            <div><span class="text-dark-muted">Detector:</span> Gitleaks v8.18</div>
+            <div><span class="text-dark-muted">Repo:</span> <span class="font-mono">payments-service</span></div>
+            <div><span class="text-dark-muted">Commit:</span> <span class="font-mono">a9f4c21</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- d) Sources & Asset Context + e) Task & Ticket -->
+      <section class="grid grid-cols-2 gap-sm text-body-sm">
+        <div class="bg-dark-surface-raised border border-dark-border rounded p-md">
+          <span class="text-dark-muted block">Asset</span>
+          <span class="font-mono">payment-api-prod</span>
+        </div>
+        <div class="bg-dark-surface-raised border border-dark-border rounded p-md flex items-center justify-between">
+          <div>
+            <span class="text-dark-muted block">Ticket</span>
+            <span class="font-mono text-dark-medium">JIRA-0001</span>
+          </div>
+          <button type="button" class="px-sm py-xs rounded-sm bg-primary text-on-primary text-label-sm font-label">Create</button>
+        </div>
+      </section>
+
+      <!-- f) Explain with AI -->
+      <section class="bg-dark-surface-raised border border-primary/40 rounded p-md flex flex-col gap-xs text-body-sm">
+        <div class="flex items-center justify-between">
+          <span class="font-label text-dark-medium">Explain with AI</span>
+          <span class="text-dark-muted">Gemini 2.5 Pro</span>
+        </div>
+        <p>Log4Shell on <span class="font-mono">payment-api-prod</span> allows unauthenticated RCE reachable from the internet via <span class="font-mono">lb-prod</span>, directly adjacent to <span class="font-mono">core-db-prod</span>.</p>
+        <span class="font-mono text-mono-sm text-dark-muted">Based on: FND-000001, AST-0001</span>
+      </section>
+
+      <!-- g) Chronological timeline -->
+      <section class="flex flex-col gap-sm">
+        <h3 class="font-headline text-title-md">Chronological timeline</h3>
+        <ol class="border-l-2 border-dark-border pl-md flex flex-col gap-sm text-body-sm">
+          <li><span class="font-label block">Status → In Progress · JIRA-0001 linked</span><span class="text-dark-muted">Nov 28, 14:20 · analyst</span></li>
+          <li><span class="font-label block">Score 85 → 100 (+15 Attack Path &amp; KEV)</span><span class="text-dark-muted">Nov 28, 09:05 · scoring-engine</span></li>
+        </ol>
+      </section>
+    </div>
+  </aside>
+
+
+</body></html>

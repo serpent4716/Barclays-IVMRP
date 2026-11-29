@@ -96,12 +96,22 @@ export function FindingsPage() {
             {Array.isArray(detail?.risk_factors) && (
               <div className="card">
                 <h3>Risk Factor Breakdown</h3>
-                {(detail!.risk_factors as Array<Record<string, unknown>>).map((rf, i) => (
-                  <div key={i} className="row-gap" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
-                    <span>{String(rf.factor)}: <strong>{String(rf.value)}</strong></span>
-                    <span className="muted">+{String(rf.points)} / {String(rf.max_points)}</span>
-                  </div>
-                ))}
+                {(detail!.risk_factors as Array<Record<string, unknown>>).map((rf, i) => {
+                  const pts = Number(rf.points || 0);
+                  const maxPts = Math.max(1, Number(rf.max_points || 1));
+                  const pct = Math.min(100, Math.round((pts / maxPts) * 100));
+                  return (
+                    <div key={i} style={{ marginBottom: 10 }}>
+                      <div className="row-gap" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
+                        <span>{String(rf.factor)}: <strong>{String(rf.value)}</strong></span>
+                        <span className="font-mono muted">+{String(rf.points)} / {String(rf.max_points)}</span>
+                      </div>
+                      <div style={{ height: 6, borderRadius: 9999, background: 'var(--surface-alt)', overflow: 'hidden' }}>
+                        <div style={{ width: `${pct}%`, height: '100%', background: 'var(--primary)', borderRadius: 9999 }} />
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
 

@@ -1,0 +1,254 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign In — IVMRP</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#10B981',
+        'on-primary': '#090A0F',
+        'primary-hover': '#34D399',
+        'accent-violet': '#8B5CF6',
+        'light-page-bg': '#F3F4F8',
+        'light-surface': '#FFFFFF',
+        'light-on-surface': '#0F172A',
+        'light-surface-raised': '#F8FAFC',
+        'light-surface-subtle': '#F1F5F9',
+        'light-muted': '#475569',
+        'light-border': '#E2E8F0',
+        'light-critical': '#DC2626',
+        'light-on-critical': '#FFFFFF',
+        'light-critical-container': '#FEE2E2',
+        'light-on-critical-container': '#CB2323',
+        'light-high': '#B45309',
+        'light-on-high': '#FFFFFF',
+        'light-high-container': '#FEF3C7',
+        'light-on-high-container': '#B45309',
+        'light-medium': '#047857',
+        'light-on-medium': '#FFFFFF',
+        'light-medium-container': '#D1FAE5',
+        'light-on-medium-container': '#047857',
+        'light-low': '#475569',
+        'light-on-low': '#FFFFFF',
+        'light-low-container': '#F1F5F9',
+        'light-on-low-container': '#475569',
+        'light-verified': '#047857',
+        'light-on-verified': '#FFFFFF',
+        'light-verified-container': '#D1FAE5',
+        'light-on-verified-container': '#047857',
+        'dark-page-bg': '#090A0F',
+        'dark-surface': '#11131B',
+        'dark-on-surface': '#F1F5F9',
+        'dark-surface-raised': '#181B26',
+        'dark-surface-subtle': '#1E2230',
+        'dark-muted': '#8B95A8',
+        'dark-border': '#232738',
+        'dark-critical': '#FB7185',
+        'dark-on-critical': '#090A0F',
+        'dark-critical-container': '#33101B',
+        'dark-on-critical-container': '#FB7185',
+        'dark-high': '#FBBF24',
+        'dark-on-high': '#090A0F',
+        'dark-high-container': '#2F2106',
+        'dark-on-high-container': '#FBBF24',
+        'dark-medium': '#34D399',
+        'dark-on-medium': '#090A0F',
+        'dark-medium-container': '#062C22',
+        'dark-on-medium-container': '#34D399',
+        'dark-low': '#8B95A8',
+        'dark-on-low': '#090A0F',
+        'dark-low-container': '#181B26',
+        'dark-on-low-container': '#8B95A8',
+        'dark-verified': '#34D399',
+        'dark-on-verified': '#090A0F',
+        'dark-verified-container': '#062C22',
+        'dark-on-verified-container': '#34D399',
+        'dark-violet-container': '#21163A',
+        'dark-on-violet-container': '#A78BFA',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '16px',
+        'md': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '16px',
+        'lg': '24px',
+        'xl': '32px',
+        '2xl': '48px',
+      },
+      fontFamily: {
+        'headline': ['"Alata"', 'sans-serif'],
+        'title': ['"Alata"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'headline-md': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'headline-sm': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '400' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .obsidian-grid {
+      background-image: linear-gradient(to right, rgba(35, 39, 56, 0.45) 1px, transparent 1px),
+                        linear-gradient(to bottom, rgba(35, 39, 56, 0.45) 1px, transparent 1px);
+      background-size: 32px 32px;
+    }
+  </style>
+</head>
+<body class="bg-light-page-bg dark:bg-dark-page-bg text-light-on-surface dark:text-dark-on-surface font-body min-h-[1024px] obsidian-grid flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <header class="w-full px-lg py-md flex items-center justify-between">
+    <div class="flex items-center gap-sm">
+      <div class="w-xl h-xl rounded-sm bg-dark-medium-container border border-primary/40 flex items-center justify-center text-primary">
+        <svg class="w-md h-md" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 2L4 5.5V11.5C4 16.8 7.4 21.6 12 23C16.6 21.6 20 16.8 20 11.5V5.5L12 2Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>
+          <path d="M9 12L11 14L15 10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+        </svg>
+      </div>
+      <span data-design-text-token="title-md" class="font-headline text-title-md">IVMRP</span>
+    </div>
+    <div class="flex items-center gap-sm">
+      <button id="toggle-lockout" type="button" class="px-sm py-xs rounded-sm border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface text-light-muted dark:text-dark-muted hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+        <span data-design-text-token="label-sm" class="font-label text-label-sm">Preview Locked-out State</span>
+      </button>
+      <button id="theme-toggle" type="button" aria-label="Toggle light and dark mode" class="inline-flex items-center justify-center w-xl h-xl rounded-sm border border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-surface text-light-muted dark:text-dark-muted hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">light_mode</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="flex-1 flex items-center justify-center p-lg">
+    <div class="w-full max-w-[440px] bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded p-xl flex flex-col gap-lg">
+      <div class="flex flex-col gap-xs">
+        <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-medium dark:text-dark-medium uppercase">Banking Security Command</span>
+        <h1 data-design-text-token="headline-md" class="font-headline text-headline-md">Sign in to IVMRP</h1>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-muted dark:text-dark-muted">Intelligent Vulnerability Management &amp; Risk Prioritization</p>
+      </div>
+
+      <div role="tablist" aria-label="Authentication mode" class="grid grid-cols-2 p-xs rounded-full bg-light-surface-subtle dark:bg-dark-surface-raised border border-light-border dark:border-dark-border">
+        <button id="tab-signin" role="tab" aria-selected="true" type="button" class="py-xs px-sm rounded-full bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface border border-light-border dark:border-dark-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Sign In</span>
+        </button>
+        <button id="tab-create" role="tab" aria-selected="false" type="button" class="py-xs px-sm rounded-full text-light-muted dark:text-dark-muted hover:text-light-on-surface dark:hover:text-dark-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Create Account</span>
+        </button>
+      </div>
+
+      <div id="lockout-banner" role="alert" class="hidden p-md rounded-sm bg-light-critical-container dark:bg-dark-critical-container border border-light-critical dark:border-dark-critical flex items-start gap-sm">
+        <span class="material-symbols-outlined text-[18px] text-light-on-critical-container dark:text-dark-on-critical-container shrink-0 mt-0" aria-hidden="true">lock_clock</span>
+        <div class="flex flex-col gap-xs">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-critical-container dark:text-dark-on-critical-container">Account temporarily locked</span>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-critical-container dark:text-dark-on-critical-container">Too many attempts, try again in 5 minutes.</span>
+        </div>
+      </div>
+
+      <form id="auth-form" class="flex flex-col gap-md" novalidate>
+        <label class="flex flex-col gap-xs">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Username</span>
+          <input id="username-input" type="text" value="analyst" placeholder="Enter corporate username" class="w-full px-md py-sm rounded-sm bg-light-page-bg dark:bg-dark-surface-raised border border-light-border dark:border-dark-border text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-2 focus:ring-primary">
+          <span id="username-error" role="alert" data-design-text-token="body-sm" class="hidden font-body text-body-sm text-light-critical dark:text-dark-critical">Username is required.</span>
+        </label>
+
+        <label class="flex flex-col gap-xs">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Password</span>
+          <div class="relative flex items-center">
+            <input id="password-input" type="password" value="ivmrp-demo-2026" placeholder="Enter password" class="w-full pr-xl pl-md py-sm rounded-sm bg-light-page-bg dark:bg-dark-surface-raised border border-light-border dark:border-dark-border text-body-md text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-2 focus:ring-primary">
+            <button id="toggle-password" type="button" aria-label="Show password" class="absolute right-sm p-xs rounded-sm text-light-muted dark:text-dark-muted hover:text-light-on-surface dark:hover:text-dark-on-surface">
+              <span id="password-eye" class="material-symbols-outlined text-[18px]" aria-hidden="true">visibility</span>
+            </button>
+          </div>
+          <span id="password-error" role="alert" data-design-text-token="body-sm" class="hidden font-body text-body-sm text-light-critical dark:text-dark-critical">Password must be at least 8 characters.</span>
+        </label>
+
+        <button id="submit-btn" type="submit" class="w-full inline-flex items-center justify-center gap-sm px-md py-sm rounded-sm bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 transition-colors duration-state-change">
+          <span id="submit-label" data-design-text-token="label-lg" class="font-label text-label-lg">Sign In to Workspace</span>
+        </button>
+      </form>
+
+      <div class="pt-md border-t border-light-border dark:border-dark-border flex flex-col gap-sm">
+        <div class="flex items-center justify-between">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-muted dark:text-dark-muted">Demo accounts</span>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-muted dark:text-dark-muted">Tap to fill</span>
+        </div>
+        <div class="flex flex-wrap gap-xs">
+          <button type="button" data-demo-user="admin" class="demo-pill px-sm py-xs rounded-full border border-light-border dark:border-dark-border bg-light-surface-subtle dark:bg-dark-surface-raised hover:border-primary"><span class="font-label text-label-sm">admin</span></button>
+          <button type="button" data-demo-user="analyst" class="demo-pill px-sm py-xs rounded-full border border-primary bg-light-medium-container dark:bg-dark-medium-container text-light-on-medium-container dark:text-dark-on-medium-container"><span class="font-label text-label-sm">analyst</span></button>
+          <button type="button" data-demo-user="manager" class="demo-pill px-sm py-xs rounded-full border border-light-border dark:border-dark-border bg-light-surface-subtle dark:bg-dark-surface-raised hover:border-primary"><span class="font-label text-label-sm">manager</span></button>
+          <button type="button" data-demo-user="executive" class="demo-pill px-sm py-xs rounded-full border border-light-border dark:border-dark-border bg-light-surface-subtle dark:bg-dark-surface-raised hover:border-primary"><span class="font-label text-label-sm">executive</span></button>
+          <button type="button" data-demo-user="auditor" class="demo-pill px-sm py-xs rounded-full border border-light-border dark:border-dark-border bg-light-surface-subtle dark:bg-dark-surface-raised hover:border-primary"><span class="font-label text-label-sm">auditor</span></button>
+          <button type="button" data-demo-user="owner" class="demo-pill px-sm py-xs rounded-full border border-light-border dark:border-dark-border bg-light-surface-subtle dark:bg-dark-surface-raised hover:border-primary"><span class="font-label text-label-sm">owner</span></button>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-xs text-light-muted dark:text-dark-muted">
+        <span class="material-symbols-outlined text-[16px]" aria-hidden="true">info</span>
+        <span data-design-text-token="body-sm" class="font-body text-body-sm">Demo environment, synthetic data</span>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    document.getElementById('theme-toggle').addEventListener('click', () => document.documentElement.classList.toggle('dark'));
+    const pwdInput = document.getElementById('password-input');
+    const pwdEye = document.getElementById('password-eye');
+    document.getElementById('toggle-password').addEventListener('click', () => {
+      const isPwd = pwdInput.type === 'password';
+      pwdInput.type = isPwd ? 'text' : 'password';
+      pwdEye.textContent = isPwd ? 'visibility_off' : 'visibility';
+    });
+    document.querySelectorAll('.demo-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.getElementById('username-input').value = btn.dataset.demoUser;
+        pwdInput.value = 'ivmrp-demo-2026';
+      });
+    });
+    const lockoutBanner = document.getElementById('lockout-banner');
+    const submitBtn = document.getElementById('submit-btn');
+    document.getElementById('toggle-lockout').addEventListener('click', () => {
+      const hidden = lockoutBanner.classList.toggle('hidden');
+      submitBtn.disabled = !hidden;
+    });
+  </script>
+
+
+</body></html>
