@@ -1,4 +1,4 @@
-# Multi-stage/lightweight Dockerfile for Barclays IVMRP Platform
+# Lightweight Dockerfile for Barclays IVMRP Platform (serves built React frontend + Flask/Gunicorn)
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -15,7 +15,7 @@ RUN pip install --no-cache-dir -r backend/requirements.txt
 
 COPY backend/ ./backend/
 COPY data/seed/ ./data/seed/
-COPY static/ ./static/
+COPY frontend/dist/ ./static/
 
 RUN useradd -u 1000 -m appuser && \
     mkdir -p /app/data && \

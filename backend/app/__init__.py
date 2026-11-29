@@ -24,6 +24,17 @@ def create_app(test_config=None):
     def home():
         return app.send_static_file('index.html')
 
+    @app.get('/<path:path>')
+    def spa_fallback(path):
+        import os
+        from flask import abort
+        if path.startswith('api/'):
+            abort(404)
+        full = os.path.join(app.static_folder, path)
+        if os.path.isfile(full):
+            return app.send_static_file(path)
+        return app.send_static_file('index.html')
+
     if not app.config.get('SKIP_DB_INIT'):
         init_db()
         session = get_session()
