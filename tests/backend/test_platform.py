@@ -948,6 +948,167 @@ class TestIVMRPPlatform(unittest.TestCase):
         self.assertEqual(job2['duplicate_count'], 1)
         self.assertEqual(job2['new_count'], 0)
 
+    def test_33_relationship_crud_import_and_snapshots(self):
+        """Phase 5.1 & 5.8: Relationship metadata, CRUD, JSON/CSV import, and path snapshots."""
+        analyst_auth = self._auth_header('analyst')
+
+        r_list = self.client.get('/api/v1/relationships', headers=analyst_auth)
+        self.assertEqual(r_list.status_code, 200)
+        self.assertIn('network_reachable', r_list.json['edge_types'])
+        self.assertGreater(len(r_list.json['relationships']), 0)
+
+        # Create relationship
+        r_add = self.client.post('/api/v1/relationships', json={
+            'source_asset_id': 'AST-004',
+            'target_asset_id': 'AST-003',
+            'edge_type': 'shares_credential',
+            'direction': 'directed',
+            'protocol': 'SSH',
+            'port': 22,
+            'confidence': 0.85,
+        }, headers=analyst_auth)
+        self.assertEqual(r_add.status_code, 201)
+        self.assertEqual(r_add.json['snapshot']['trigger'], 'relationship_change')
+
+        # CSV import
+        csv_body = "source_asset_id,target_asset_id,edge_type,direction,protocol,port,confidence\nAST-005,AST-003,depends_on,directed,TCP,5432,0.9\n"
+        r_imp = self.client.post('/api/v1/relationships/import', json={
+            'filename': 'cmdb_edges.csv',
+            'raw_content': csv_body,
+        }, headers=analyst_auth)
+        self.assertEqual(r_imp.status_code, 201)
+        self.assertEqual(r_imp.json['imported'], 1)
+        self.assertEqual(r_imp.json['snapshot']['trigger'], 'relationship_import')
+
+        # Snapshots history stored with timestamps
+        r_snaps = self.client.get('/api/v1/attack-paths/snapshots', headers=analyst_auth)
+        self.assertEqual(r_snaps.status_code, 200)
+        self.assertGreaterEqual(len(r_snaps.json['snapshots']), 2)
+        self.assertTrue(r_snaps.json['snapshots'][0]['computed_at'])
+
+        # Clean up added relationships
+        self.client.delete('/api/v1/relationships', json={'source_asset_id': 'AST-004', 'target_asset_id': 'AST-003'}, headers=analyst_auth)
+        self.client.delete('/api/v1/relationships', json={'source_asset_id': 'AST-005', 'target_asset_id': 'AST-003'}, headers=analyst_auth)
+
+    def test_34_hop_feasibility_chokepoints_whatif_and_arbac(self):
+        """Phase 5.2-5.7 & ARBAC: Entry/hop feasibility, ARBAC role patterns, choke points, what-if, and scoring."""
+        from backend.app.graph.path_engine import compute_detailed_paths
+        from backend.app.scoring.score import score_finding
+
+        analyst_auth = self._auth_header('analyst')
+
+        # Hop feasibility unit check: edge without foothold finding is NOT traversable
+        assets = {
+            'A1': {'asset_id': 'A1', 'name': 'ingress', 'internet_exposed': True, 'crown_jewel': False, 'sensitive_data': False, 'criticality': 'high', 'regulatory_relevance': False},
+            'A2': {'asset_id': 'A2', 'name': 'pivot', 'internet_exposed': False, 'crown_jewel': False, 'sensitive_data': False, 'criticality': 'medium', 'regulatory_relevance': False},
+            'A3': {'asset_id': 'A3', 'name': 'vault', 'internet_exposed': False, 'crown_jewel': True, 'sensitive_data': True, 'criticality': 'critical', 'regulatory_relevance': True},
+        }
+        rels = [
+            {'source_asset_id': 'A1', 'target_asset_id': 'A2', 'edge_type': 'network_reachable', 'direction': 'directed', 'confidence': 1.0},
+            {'source_asset_id': 'A2', 'target_asset_id': 'A3', 'edge_type': 'shares_credential', 'direction': 'directed', 'confidence': 1.0},
+        ]
+        # Only A1 has an exploitable finding, A2 has none -> A2->A3 hop blocked!
+        findings_blocked = {
+            'F1': {'finding_id': 'F1', 'cve_id': 'CVE-2021-44228', 'asset_id': 'A1', 'category': 'rce', 'cwe': 'CWE-94', 'cvss_score': 10.0, 'kev': True, 'epss': 0.9, 'risk_score': 90, 'status': 'ASSIGNED'},
+        }
+        res_blocked = compute_detailed_paths(assets, rels, findings=findings_blocked)
+        self.assertEqual(len(res_blocked['detailed_paths']), 0)
+
+        # Adding a leaked secret on A2 unlocks A2 -> A3
+        findings_unlocked = dict(findings_blocked)
+        findings_unlocked['F2'] = {
+            'finding_id': 'F2', 'cve_id': 'SECRET-1', 'asset_id': 'A2', 'finding_type': 'secret_exposure',
+            'category': 'secret_exposure', 'cwe': 'CWE-798', 'cvss_score': 8.5, 'kev': False, 'epss': 0.0, 'risk_score': 82, 'status': 'ASSIGNED',
+        }
+        res_unlocked = compute_detailed_paths(assets, rels, findings=findings_unlocked)
+        self.assertEqual(len(res_unlocked['detailed_paths']), 1)
+        self.assertEqual(res_unlocked['detailed_paths'][0]['hop_details'][1]['enabling_finding_id'], 'F2')
+
+        # ARBAC role-based attack patterns endpoint
+        r_arbac = self.client.get('/api/v1/attack-paths/arbac', headers=analyst_auth)
+        self.assertEqual(r_arbac.status_code, 200)
+        self.assertGreater(len(r_arbac.json['role_patterns']), 0)
+        self.assertIn('db_admin', r_arbac.json['reachable_roles'])
+
+        # Choke points endpoint
+        r_cp = self.client.get('/api/v1/attack-paths/chokepoints', headers=analyst_auth)
+        self.assertEqual(r_cp.status_code, 200)
+        chokes = r_cp.json['choke_points']
+        self.assertGreater(len(chokes), 0)
+        top_fids = chokes[0]['enabling_finding_ids']
+        self.assertIn('cut', chokes[0]['recommendation'])
+
+        # What-if simulation reduces paths without mutating DB
+        r_sim = self.client.post('/api/v1/attack-paths/what-if', json={'fixed_finding_ids': top_fids}, headers=analyst_auth)
+        self.assertEqual(r_sim.status_code, 200)
+        self.assertGreater(r_sim.json['paths_eliminated'], 0)
+        self.assertLess(r_sim.json['after_count'], r_sim.json['before_count'])
+
+        # Scoring path influence uses real path data (more/shorter paths raise points, capped by weight)
+        intel_w = {'kev': [], 'epss': {}, 'weights': {'cvss': 30, 'kev': 25, 'epss': 15, 'internet': 10, 'criticality': 15, 'sensitive': 5, 'regulatory': 5, 'attack_path': 10}}
+        f_stub = {'asset_id': 'A2', 'cve_id': 'CVE-X', 'cvss_score': 5.0}
+        s_one, _, _, fx_one = score_finding(f_stub, assets, intel_w, [['A1', 'A2', 'A4', 'A3']])
+        s_many, _, _, fx_many = score_finding(f_stub, assets, intel_w, [['A1', 'A2'], ['A0', 'A2']])
+        pts_one = next(x['points'] for x in fx_one if x['factor'] == 'Attack Path Influence')
+        pts_many = next(x['points'] for x in fx_many if x['factor'] == 'Attack Path Influence')
+        self.assertGreater(pts_many, pts_one)
+        self.assertLessEqual(pts_many, 10.0)
+
+    def test_35_attack_path_topologies_and_2000_asset_perf(self):
+        """Phase 5.9: Generated graphs (chain, branching, cycles, dense, disconnected) and 2,000-asset performance."""
+        import time
+        from backend.app.graph.path_engine import compute_detailed_paths
+
+        def _mk_asset(aid, internet=False, crown=False):
+            return {
+                'asset_id': aid, 'name': aid, 'internet_exposed': internet,
+                'crown_jewel': crown, 'sensitive_data': crown,
+                'criticality': 'critical' if crown else 'medium', 'regulatory_relevance': False,
+            }
+
+        # 1. Chain (A0 -> A1 -> A2 -> A3)
+        chain_a = {f'C{i}': _mk_asset(f'C{i}', internet=(i == 0), crown=(i == 3)) for i in range(4)}
+        chain_r = [[f'C{i}', f'C{i + 1}'] for i in range(3)]
+        self.assertEqual(len(compute_detailed_paths(chain_a, chain_r)['detailed_paths']), 1)
+
+        # 2. Branching diamond (B0 -> B1/B2 -> B3)
+        br_a = {f'B{i}': _mk_asset(f'B{i}', internet=(i == 0), crown=(i == 3)) for i in range(4)}
+        br_r = [['B0', 'B1'], ['B0', 'B2'], ['B1', 'B3'], ['B2', 'B3']]
+        self.assertEqual(len(compute_detailed_paths(br_a, br_r)['detailed_paths']), 2)
+
+        # 3. Cycles (Y0 -> Y1 -> Y2 -> Y1 -> Y3): must terminate cleanly
+        cyc_a = {f'Y{i}': _mk_asset(f'Y{i}', internet=(i == 0), crown=(i == 3)) for i in range(4)}
+        cyc_r = [['Y0', 'Y1'], ['Y1', 'Y2'], ['Y2', 'Y1'], ['Y2', 'Y3']]
+        self.assertEqual(len(compute_detailed_paths(cyc_a, cyc_r)['detailed_paths']), 1)
+
+        # 4. Dense graph with max_hops cap
+        den_a = {f'D{i}': _mk_asset(f'D{i}', internet=(i == 0), crown=(i == 5)) for i in range(6)}
+        den_r = [[f'D{i}', f'D{j}'] for i in range(6) for j in range(6) if i != j]
+        den_res = compute_detailed_paths(den_a, den_r, max_hops=3, max_paths_per_pair=5)
+        self.assertGreater(len(den_res['detailed_paths']), 0)
+        self.assertTrue(all(p['hops'] <= 3 for p in den_res['detailed_paths']))
+
+        # 5. Disconnected
+        dis_a = {'X0': _mk_asset('X0', internet=True), 'X1': _mk_asset('X1', crown=True)}
+        self.assertEqual(len(compute_detailed_paths(dis_a, [])['detailed_paths']), 0)
+
+        # 6. Performance on 2,000 assets
+        n_assets = 2000
+        big_assets = {
+            f'N{i}': _mk_asset(f'N{i}', internet=(i < 5), crown=(i >= 1995))
+            for i in range(n_assets)
+        }
+        big_rels = [[f'N{i}', f'N{i + 1}'] for i in range(n_assets - 1)]
+        # Add some cross-links near the end so entry N0..N4 reach crown jewels within max_hops=6
+        big_rels += [[f'N{i}', f'N{1990 + i}'] for i in range(5)]
+        big_rels += [[f'N{1990 + i}', f'N{1995 + i}'] for i in range(5)]
+
+        t0 = time.perf_counter()
+        perf_res = compute_detailed_paths(big_assets, big_rels, max_hops=6)
+        elapsed = time.perf_counter() - t0
+        self.assertGreater(len(perf_res['detailed_paths']), 0)
+        self.assertLess(elapsed, 2.0, f'2,000-asset graph took {elapsed:.2f}s')
+
 
 if __name__ == '__main__':
     unittest.main()

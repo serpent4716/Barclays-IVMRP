@@ -5,9 +5,10 @@ from ..db.session import get_session
 from ..db.repository import (
     get_assets, get_intel, get_teams, get_sources, get_findings,
     get_or_create_finding_id, get_or_create_task_id,
-    upsert_canonical_finding_and_task, log_pipeline_run, log_audit
+    upsert_canonical_finding_and_task, log_pipeline_run, log_audit,
+    save_attack_path_snapshot,
 )
-from ..graph.path_engine import compute_paths
+from ..graph.path_engine import compute_choke_points, compute_detailed_paths, compute_paths
 from ..scoring.score import score_finding, risk_level
 from ..scoring.urgency import compute_urgency
 from .normalize import normalize_record
@@ -23,7 +24,8 @@ def run_pipeline(database_url=None, actor=None):
         teams = get_teams(session)
         sources = get_sources(session)
 
-        attack_paths = compute_paths(assets, intel['relationships'])
+        rels = intel.get('relationships_detailed', intel['relationships'])
+        attack_paths = compute_paths(assets, rels)
         idx = {}
         for a in assets.values():
             for k in [a['name'], a['ip']] + a['aliases']:
@@ -67,6 +69,15 @@ def run_pipeline(database_url=None, actor=None):
             upsert_canonical_finding_and_task(session, f, t_default)
 
         findings = get_findings(session)
+        detailed_res = compute_detailed_paths(
+            assets, rels, findings=findings, intel=intel,
+            arbac_rules=intel.get('arbac_rules', []),
+        )
+        choke_pts = compute_choke_points(detailed_res['detailed_paths'], findings, assets)
+        save_attack_path_snapshot(
+            session, 'pipeline', detailed_res['detailed_paths'],
+            choke_pts, detailed_res['arbac']['role_patterns'],
+        )
         duplicates_merged = raw_count - len(errors) - len(findings)
         log_pipeline_run(session, len(sources), raw_count, len(findings), duplicates_merged, errors)
         u = current_user()

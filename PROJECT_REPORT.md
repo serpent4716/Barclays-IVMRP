@@ -103,15 +103,15 @@ Backend:
 
 Replace the fixed example graph with a model computed from the data.
 
-- [ ] 5.1 Relationship model: edge types (network reachable, calls service, shares credential, cloud trust, container to host, depends on), direction, protocol and port, source (manual, imported, derived), confidence. Table plus import (JSON, CSV) and CRUD API. Add a relationship import adapter (for example from CMDB or cloud inventory exports).
-- [ ] 5.2 Entry points: internet-exposed assets that have at least one exploitable finding (KEV, high EPSS, or remote-exploit category). Targets: crown jewels and sensitive-data assets.
-- [ ] 5.3 Hop feasibility: an edge is traversable only if the source asset has a finding that can give the attacker a foothold (use CWE and category such as RCE, auth bypass, credential exposure) or a leaked secret from Phase 4. Record the finding that enables each hop.
-- [ ] 5.4 Path engine with NetworkX: enumerate paths up to a configurable length cap (default 6), compute path risk (combine hop scores and target value), rank paths.
-- [ ] 5.5 Choke points: assets or findings whose remediation breaks the most paths. Show "fix this first to cut N paths".
-- [ ] 5.6 What-if simulation: mark a finding as fixed (not saved) and recompute paths.
-- [ ] 5.7 Scoring uses path influence from real path data (more paths or shorter paths raise the factor, capped by weight).
-- [ ] 5.8 Recompute paths on every import and on relationship change. Store results with a timestamp.
-- [ ] 5.9 Tests with generated graphs (chain, branching, cycles, dense, disconnected) and a performance test on 2,000 assets.
+- [x] 5.1 Relationship model: edge types (network reachable, calls service, shares credential, cloud trust, container to host, depends on), direction, protocol and port, source (manual, imported, derived), confidence. Table plus import (JSON, CSV) and CRUD API. Add a relationship import adapter (for example from CMDB or cloud inventory exports).
+- [x] 5.2 Entry points: internet-exposed assets that have at least one exploitable finding (KEV, high EPSS, or remote-exploit category). Targets: crown jewels and sensitive-data assets.
+- [x] 5.3 Hop feasibility: an edge is traversable only if the source asset has a finding that can give the attacker a foothold (use CWE and category such as RCE, auth bypass, credential exposure) or a leaked secret from Phase 4. Record the finding that enables each hop.
+- [x] 5.4 Path engine with NetworkX: enumerate paths up to a configurable length cap (default 6), compute path risk (combine hop scores and target value), rank paths.
+- [x] 5.5 Choke points: assets or findings whose remediation breaks the most paths. Show "fix this first to cut N paths".
+- [x] 5.6 What-if simulation: mark a finding as fixed (not saved) and recompute paths.
+- [x] 5.7 Scoring uses path influence from real path data (more paths or shorter paths raise the factor, capped by weight).
+- [x] 5.8 Recompute paths on every import and on relationship change. Store results with a timestamp.
+- [x] 5.9 Tests with generated graphs (chain, branching, cycles, dense, disconnected) and a performance test on 2,000 assets.
 
 ## Phase 6: Operational workflows and traceability [core] (guide feedback)
 

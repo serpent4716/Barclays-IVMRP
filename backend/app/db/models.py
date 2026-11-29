@@ -31,6 +31,13 @@ class AssetRelationship(Base):
 
     source_asset_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     target_asset_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    edge_type: Mapped[str] = mapped_column(String(64), default='network_reachable', nullable=False)
+    direction: Mapped[str] = mapped_column(String(32), default='directed', nullable=False)
+    protocol: Mapped[str | None] = mapped_column(String(32))
+    port: Mapped[int | None] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(32), default='manual', nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
+    created_at: Mapped[str | None] = mapped_column(String(32))
 
 
 class IntelNvd(Base):
@@ -281,3 +288,29 @@ class ImportErrorRow(Base):
     reason: Mapped[str] = mapped_column(Text, nullable=False)
     resolved: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class ArbacRule(Base):
+    __tablename__ = 'arbac_rules'
+
+    rule_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    rule_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    admin_role: Mapped[str | None] = mapped_column(String(128))
+    precondition: Mapped[str | None] = mapped_column(Text)
+    target_role: Mapped[str] = mapped_column(String(128), nullable=False)
+    asset_id: Mapped[str | None] = mapped_column(String(64))
+    required_finding_category: Mapped[str | None] = mapped_column(String(64))
+    confidence: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
+
+
+class AttackPathSnapshot(Base):
+    __tablename__ = 'attack_path_snapshots'
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    computed_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    trigger: Mapped[str] = mapped_column(String(64), nullable=False)
+    paths_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    arbac_patterns_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    choke_points_json: Mapped[str] = mapped_column(Text, nullable=False)
+    paths_json: Mapped[str] = mapped_column(Text, nullable=False)
+    arbac_patterns_json: Mapped[str] = mapped_column(Text, nullable=False)

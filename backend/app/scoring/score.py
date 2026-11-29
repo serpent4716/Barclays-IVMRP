@@ -36,10 +36,24 @@ def _score_secret_exposure(f, a, w, on_path):
     return sc, False, 0.0, format_factors(fx)
 
 
+def _path_influence_points(asset_id, attack_paths, weight):
+    matched = []
+    for p in attack_paths:
+        nodes = p['path'] if isinstance(p, dict) else p
+        if asset_id in nodes:
+            matched.append(max(1, len(nodes) - 1))
+    if not matched:
+        return False, 0.0
+    path_count = len(matched)
+    min_hops = min(matched)
+    factor = min(1.0, 0.5 + 0.25 * min(path_count, 2) + 0.25 / min_hops)
+    return True, round(weight * factor, 2)
+
+
 def score_finding(f, assets, intel, attack_paths):
     a = assets[f['asset_id']]
     w = intel['weights']
-    on_path = any(f['asset_id'] in p for p in attack_paths)
+    on_path, ap_pts = _path_influence_points(f['asset_id'], attack_paths, w['attack_path'])
 
     if f.get('finding_type') == 'secret_exposure':
         return _score_secret_exposure(f, a, w, on_path)
@@ -54,7 +68,7 @@ def score_finding(f, assets, intel, attack_paths):
         ('Asset Criticality', a['criticality'].upper(), CRIT_MAP[a['criticality']] / 10 * w['criticality'], w['criticality']),
         ('Sensitive Data', a['sensitive_data'], w['sensitive'] * a['sensitive_data'], w['sensitive']),
         ('Regulatory Impact', a['regulatory_relevance'], w['regulatory'] * a['regulatory_relevance'], w['regulatory']),
-        ('Attack Path Influence', on_path, w['attack_path'] * on_path, w['attack_path']),
+        ('Attack Path Influence', on_path, ap_pts, w['attack_path']),
     ]
-    sc = round(sum(x[2] for x in fx))
+    sc = min(100, round(sum(x[2] for x in fx)))
     return sc, kev, ep, format_factors(fx)

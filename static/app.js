@@ -275,8 +275,19 @@ function renderTopo(d){
       <span style="color:#ef4444;font-weight:600">--- Active Attack Traversal Path (BFS)</span>
     </div>
   </div>
-  <p class=hint style="margin-top:12px"><b>Traversable paths detected from perimeter:</b></p>
-  ${tbl(paths.map(p=>({path:p.names.join(' -> '),hops:p.hops,target:p.target})))}`;
+  <p class=hint style="margin-top:12px"><b>Traversable paths detected from perimeter${d.snapshot_ts?` (computed ${esc(d.snapshot_ts)})`:''}:</b></p>
+  ${tbl(paths.map(p=>({path:p.names.join(' -> '),hops:p.hops,risk:p.path_risk||'-',target:p.target})))}
+  ${(d.choke_points&&d.choke_points.length)?`<h3 style="margin-top:16px">Choke Points (Highest-Impact Fixes)</h3>${tbl(d.choke_points.slice(0,5).map(c=>({target:c.asset_name,cve:c.cve_id||'-',cuts:c.paths_cut,action:c.recommendation})))}<div style="margin:8px 0"><button onclick='runWhatIf(${JSON.stringify(d.choke_points[0].enabling_finding_ids||[d.choke_points[0].finding_id].filter(Boolean))})'>Simulate fixing top choke point (${esc(d.choke_points[0].asset_name)})</button> <span id=whatif-out class=hint></span></div>`:''}
+  ${(d.arbac_patterns&&d.arbac_patterns.length)?`<h3 style="margin-top:16px">ARBAC Role-Based Attack Patterns</h3>${tbl(d.arbac_patterns.map(a=>({pattern:a.pattern_id,roles:a.role_chain.join(' -> '),target:a.target_asset_name,hops:a.hops,risk:a.risk_score})))}`:''}`;
+}
+
+async function runWhatIf(fids){
+  const ids=Array.isArray(fids)?fids:[fids].filter(Boolean);
+  if(!ids.length)return;
+  const out=$('#whatif-out');
+  if(out)out.textContent='Simulating...';
+  const r=await api('/api/v1/attack-paths/what-if',{method:'POST',body:JSON.stringify({fixed_finding_ids:ids})});
+  if(out)out.innerHTML=`<b>What-If Result:</b> Fixing <code>${esc(ids.join(', '))}</code> eliminates <b>${r.paths_eliminated}</b> path(s) (${r.before_count} -> ${r.after_count} remaining; ARBAC patterns: ${r.arbac_before_count} -> ${r.arbac_after_count}).`;
 }
 
 function showNode(id){

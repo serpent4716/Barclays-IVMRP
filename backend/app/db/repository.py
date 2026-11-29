@@ -6,10 +6,10 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from werkzeug.security import generate_password_hash
 from ..ai.redaction import redact_secrets
 from .models import (
-    AiPrompt, Asset, AssetRelationship, AuditLog, CategoryGuidance, Finding,
-    ImportErrorRow, ImportJob, IntelEpss, IntelKev, IntelNvd, IntelWeight,
-    LoginAttempt, PipelineRun, RevokedToken, RiskException, SourceConfig,
-    SourceRecord, Task, TeamDescription, TeamRouting, TeamUrgency, User
+    AiPrompt, ArbacRule, Asset, AssetRelationship, AttackPathSnapshot, AuditLog,
+    CategoryGuidance, Finding, ImportErrorRow, ImportJob, IntelEpss, IntelKev,
+    IntelNvd, IntelWeight, LoginAttempt, PipelineRun, RevokedToken, RiskException,
+    SourceConfig, SourceRecord, Task, TeamDescription, TeamRouting, TeamUrgency, User
 )
 
 
@@ -88,8 +88,28 @@ def get_intel(session):
     kev = [r.cve_id for r in session.scalars(select(IntelKev)).all()]
     epss = {r.cve_id: r.score for r in session.scalars(select(IntelEpss)).all()}
     weights = {r.name: r.weight for r in session.scalars(select(IntelWeight)).all()}
-    rel = [[r.source_asset_id, r.target_asset_id] for r in session.scalars(select(AssetRelationship)).all()]
-    return dict(nvd=nvd, kev=kev, epss=epss, weights=weights, relationships=rel)
+    rel_rows = session.scalars(select(AssetRelationship)).all()
+    rel = [[r.source_asset_id, r.target_asset_id] for r in rel_rows]
+    rel_detailed = [
+        {
+            'source_asset_id': r.source_asset_id,
+            'target_asset_id': r.target_asset_id,
+            'edge_type': getattr(r, 'edge_type', 'network_reachable') or 'network_reachable',
+            'direction': getattr(r, 'direction', 'directed') or 'directed',
+            'protocol': getattr(r, 'protocol', None),
+            'port': getattr(r, 'port', None),
+            'source': getattr(r, 'source', 'manual') or 'manual',
+            'confidence': float(getattr(r, 'confidence', 1.0) or 1.0),
+            'created_at': getattr(r, 'created_at', None),
+        }
+        for r in rel_rows
+    ]
+    arbac_rules = get_arbac_rules(session)
+    return dict(
+        nvd=nvd, kev=kev, epss=epss, weights=weights,
+        relationships=rel, relationships_detailed=rel_detailed,
+        arbac_rules=arbac_rules,
+    )
 
 
 def get_teams(session):
@@ -783,3 +803,161 @@ def auto_verify_and_reopen_for_source(session, source_name, active_pairs, actor=
         log_audit(session, actor, 'reopened_on_rescan', f'{source_name}: reopened {reopened_ids}')
     session.commit()
     return verified_ids, reopened_ids
+
+
+def get_relationships(session):
+    rows = session.scalars(select(AssetRelationship)).all()
+    return [
+        {
+            'source_asset_id': r.source_asset_id,
+            'target_asset_id': r.target_asset_id,
+            'edge_type': r.edge_type,
+            'direction': r.direction,
+            'protocol': r.protocol,
+            'port': r.port,
+            'source': r.source,
+            'confidence': float(r.confidence),
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
+def upsert_relationship(session, rel):
+    now_str = str(dt.datetime.now())[:19]
+    stmt = pg_insert(AssetRelationship).values(
+        source_asset_id=rel['source_asset_id'],
+        target_asset_id=rel['target_asset_id'],
+        edge_type=rel.get('edge_type') or 'network_reachable',
+        direction=rel.get('direction') or 'directed',
+        protocol=rel.get('protocol'),
+        port=rel.get('port'),
+        source=rel.get('source') or 'manual',
+        confidence=float(rel.get('confidence', 1.0)),
+        created_at=rel.get('created_at') or now_str,
+    ).on_conflict_do_update(
+        index_elements=['source_asset_id', 'target_asset_id'],
+        set_=dict(
+            edge_type=rel.get('edge_type') or 'network_reachable',
+            direction=rel.get('direction') or 'directed',
+            protocol=rel.get('protocol'),
+            port=rel.get('port'),
+            source=rel.get('source') or 'manual',
+            confidence=float(rel.get('confidence', 1.0)),
+        ),
+    )
+    session.execute(stmt)
+    session.commit()
+
+
+def delete_relationship(session, source_asset_id, target_asset_id):
+    row = session.get(AssetRelationship, (source_asset_id, target_asset_id))
+    if not row:
+        return False
+    session.delete(row)
+    session.commit()
+    return True
+
+
+def get_arbac_rules(session):
+    rows = session.scalars(select(ArbacRule)).all()
+    return [
+        {
+            'rule_id': r.rule_id,
+            'rule_type': r.rule_type,
+            'admin_role': r.admin_role,
+            'precondition': r.precondition,
+            'target_role': r.target_role,
+            'asset_id': r.asset_id,
+            'required_finding_category': r.required_finding_category,
+            'confidence': float(r.confidence),
+        }
+        for r in rows
+    ]
+
+
+def upsert_arbac_rule(session, rule):
+    stmt = pg_insert(ArbacRule).values(
+        rule_id=rule['rule_id'],
+        rule_type=rule['rule_type'],
+        admin_role=rule.get('admin_role'),
+        precondition=rule.get('precondition'),
+        target_role=rule['target_role'],
+        asset_id=rule.get('asset_id'),
+        required_finding_category=rule.get('required_finding_category'),
+        confidence=float(rule.get('confidence', 1.0)),
+    ).on_conflict_do_update(
+        index_elements=['rule_id'],
+        set_=dict(
+            rule_type=rule['rule_type'],
+            admin_role=rule.get('admin_role'),
+            precondition=rule.get('precondition'),
+            target_role=rule['target_role'],
+            asset_id=rule.get('asset_id'),
+            required_finding_category=rule.get('required_finding_category'),
+            confidence=float(rule.get('confidence', 1.0)),
+        ),
+    )
+    session.execute(stmt)
+    session.commit()
+
+
+def delete_arbac_rule(session, rule_id):
+    row = session.get(ArbacRule, rule_id)
+    if not row:
+        return False
+    session.delete(row)
+    session.commit()
+    return True
+
+
+def save_attack_path_snapshot(session, trigger, detailed_paths, choke_points, arbac_patterns):
+    now_str = str(dt.datetime.now())[:19]
+    snap = AttackPathSnapshot(
+        computed_at=now_str,
+        trigger=trigger,
+        paths_count=len(detailed_paths),
+        arbac_patterns_count=len(arbac_patterns),
+        choke_points_json=json.dumps(choke_points),
+        paths_json=json.dumps(detailed_paths),
+        arbac_patterns_json=json.dumps(arbac_patterns),
+    )
+    session.add(snap)
+    session.commit()
+    return {
+        'id': snap.id,
+        'computed_at': snap.computed_at,
+        'trigger': snap.trigger,
+        'paths_count': snap.paths_count,
+        'arbac_patterns_count': snap.arbac_patterns_count,
+    }
+
+
+def get_latest_attack_path_snapshot(session):
+    row = session.scalar(select(AttackPathSnapshot).order_by(AttackPathSnapshot.id.desc()).limit(1))
+    if not row:
+        return None
+    return {
+        'id': row.id,
+        'computed_at': row.computed_at,
+        'trigger': row.trigger,
+        'paths_count': row.paths_count,
+        'arbac_patterns_count': row.arbac_patterns_count,
+        'choke_points': json.loads(row.choke_points_json),
+        'paths': json.loads(row.paths_json),
+        'arbac_patterns': json.loads(row.arbac_patterns_json),
+    }
+
+
+def list_attack_path_snapshots(session, limit=20):
+    rows = session.scalars(select(AttackPathSnapshot).order_by(AttackPathSnapshot.id.desc()).limit(limit)).all()
+    return [
+        {
+            'id': r.id,
+            'computed_at': r.computed_at,
+            'trigger': r.trigger,
+            'paths_count': r.paths_count,
+            'arbac_patterns_count': r.arbac_patterns_count,
+        }
+        for r in rows
+    ]

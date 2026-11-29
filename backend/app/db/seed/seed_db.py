@@ -8,7 +8,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from werkzeug.security import generate_password_hash
 from ...core.config import SEED_DIR, is_demo_mode
 from ..models import (
-    AiPrompt, Asset, AssetRelationship, CategoryGuidance, IntelEpss, IntelKev,
+    AiPrompt, ArbacRule, Asset, AssetRelationship, CategoryGuidance, IntelEpss, IntelKev,
     IntelNvd, IntelWeight, SourceConfig, SourceRecord, TeamDescription,
     TeamRouting, TeamUrgency, User
 )
@@ -165,9 +165,29 @@ def seed_default_users(session):
     session.commit()
 
 
+DEFAULT_ARBAC_RULES = [
+    {'rule_id': 'ARBAC-UA-01', 'rule_type': 'user_role', 'admin_role': None, 'precondition': None, 'target_role': 'public_ingress', 'asset_id': 'AST-0002', 'required_finding_category': None, 'confidence': 1.0},
+    {'rule_id': 'ARBAC-CR-01', 'rule_type': 'can_assign', 'admin_role': 'public_ingress', 'precondition': 'TRUE', 'target_role': 'app_service_role', 'asset_id': 'AST-0001', 'required_finding_category': 'rce', 'confidence': 0.95},
+    {'rule_id': 'ARBAC-CR-02', 'rule_type': 'can_assign', 'admin_role': 'public_ingress', 'precondition': 'TRUE', 'target_role': 'ci_deployer', 'asset_id': None, 'required_finding_category': 'secret_exposure', 'confidence': 0.95},
+    {'rule_id': 'ARBAC-CR-03', 'rule_type': 'can_assign', 'admin_role': 'app_service_role', 'precondition': 'app_service_role', 'target_role': 'vault_reader', 'asset_id': None, 'required_finding_category': 'auth_bypass', 'confidence': 0.9},
+    {'rule_id': 'ARBAC-CR-04', 'rule_type': 'can_assign', 'admin_role': 'ci_deployer', 'precondition': 'ci_deployer', 'target_role': 'db_admin', 'asset_id': 'AST-0004', 'required_finding_category': None, 'confidence': 0.9},
+    {'rule_id': 'ARBAC-CR-05', 'rule_type': 'can_assign', 'admin_role': 'vault_reader', 'precondition': 'vault_reader', 'target_role': 'db_admin', 'asset_id': 'AST-0004', 'required_finding_category': None, 'confidence': 0.9},
+    {'rule_id': 'ARBAC-PA-01', 'rule_type': 'permission_assignment', 'admin_role': None, 'precondition': None, 'target_role': 'app_service_role', 'asset_id': 'AST-0001', 'required_finding_category': None, 'confidence': 0.95},
+    {'rule_id': 'ARBAC-PA-02', 'rule_type': 'permission_assignment', 'admin_role': None, 'precondition': None, 'target_role': 'db_admin', 'asset_id': 'AST-0004', 'required_finding_category': None, 'confidence': 1.0},
+]
+
+
+def seed_arbac_rules(session):
+    for r in DEFAULT_ARBAC_RULES:
+        stmt = pg_insert(ArbacRule).values(**r).on_conflict_do_nothing(index_elements=['rule_id'])
+        session.execute(stmt)
+    session.commit()
+
+
 def seed_all(session):
     seed_from_json(session)
     seed_default_users(session)
+    seed_arbac_rules(session)
 
 
 if __name__ == '__main__':
