@@ -22,6 +22,7 @@ class Asset(Base):
     crown_jewel: Mapped[bool] = mapped_column(Boolean, default=False)
     sensitive_data: Mapped[bool] = mapped_column(Boolean, default=False)
     regulatory_relevance: Mapped[bool] = mapped_column(Boolean, default=False)
+    environment: Mapped[str] = mapped_column(String(32), default='prod', nullable=False)
     ip: Mapped[str | None] = mapped_column(String(64))
     aliases: Mapped[str | None] = mapped_column(Text)
 
@@ -56,6 +57,7 @@ class IntelKev(Base):
     __tablename__ = 'intel_kev'
 
     cve_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    known_ransomware_campaign_use: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 
 class IntelEpss(Base):
@@ -508,3 +510,13 @@ class RiskSnapshot(Base):
     attack_paths_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     is_synthetic: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class FeedMetadata(Base):
+    __tablename__ = 'feed_metadata'
+
+    feed_name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    source: Mapped[str] = mapped_column(String(128), nullable=False)
+    refreshed_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    records_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default='ok', nullable=False)

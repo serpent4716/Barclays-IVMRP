@@ -11,9 +11,11 @@ from ..db.repository import (
     create_api_key, delete_connector, get_assets, get_connector,
     get_external_ticket_by_key, get_external_ticket_by_task, get_findings,
     get_idempotent_ingest, get_tasks, list_api_keys, list_connectors,
-    list_external_tickets, list_notification_logs, log_audit, log_notification,
-    revoke_api_key, rotate_api_key, save_idempotent_ingest, update_connector_status,
-    update_task_status, upsert_connector, upsert_external_ticket, upsert_kev_batch,
+    list_external_tickets, list_feed_metadata, list_notification_logs, log_audit,
+    log_notification, revoke_api_key, rotate_api_key, save_idempotent_ingest,
+    update_connector_status, update_task_status, upsert_connector,
+    upsert_epss_batch, upsert_external_ticket, upsert_feed_metadata,
+    upsert_intel_vulnerability, upsert_kev_batch,
 )
 from ..ingest.jobs import execute_import_job
 from ..ingest.pipeline import run_pipeline
@@ -584,5 +586,63 @@ def notification_logs_api():
     session = get_session()
     try:
         return jsonify(logs=list_notification_logs(session))
+    finally:
+        session.close()
+
+
+# ---- Phase 11.3 & 11.4: Scheduled Jobs & NVD/EPSS Refresh ----
+
+@bp.get('/api/v1/jobs/schedule')
+@need('admin', 'analyst', 'auditor')
+def schedule_status_api():
+    from ..workflow.scheduler import get_schedule_status
+    return jsonify(get_schedule_status())
+
+
+@bp.post('/api/v1/jobs/run-scheduled')
+@need('admin', 'analyst')
+def run_scheduled_api():
+    from ..workflow.scheduler import run_scheduled_cycle
+    summary = run_scheduled_cycle()
+    return jsonify(status='ok', summary=summary)
+
+
+@bp.get('/api/v1/feeds/status')
+@need()
+def feeds_status_api():
+    session = get_session()
+    try:
+        return jsonify(feeds=list_feed_metadata(session))
+    finally:
+        session.close()
+
+
+@bp.post('/api/v1/feeds/refresh-intel')
+@need('admin', 'analyst')
+def refresh_intel_feeds_api():
+    from ..ingest.jobs import load_nvd_snapshot
+    b = rjson()
+    nvd_data = b.get('nvd') if isinstance(b.get('nvd'), dict) else load_nvd_snapshot()
+    epss_data = b.get('epss') if isinstance(b.get('epss'), dict) else {}
+    src = b.get('source') or ('payload' if (b.get('nvd') or b.get('epss')) else 'nvd_snapshot.json')
+
+    session = get_session()
+    try:
+        for cve_id, meta in nvd_data.items():
+            upsert_intel_vulnerability(
+                session,
+                cve_id=cve_id,
+                title=meta.get('title') or f'Vulnerability {cve_id}',
+                cvss_score=float(meta.get('cvss_score', 6.5)),
+                cwe=meta.get('cwe', 'CWE-119'),
+                category=meta.get('category', 'web-app'),
+                real_cve=bool(meta.get('real', True)),
+                pending_enrichment=False,
+            )
+        upsert_feed_metadata(session, 'nvd', src, len(nvd_data), status='ok')
+        if epss_data:
+            upsert_epss_batch(session, epss_data)
+            upsert_feed_metadata(session, 'epss', src, len(epss_data), status='ok')
+        return jsonify(status='ok', source=src, nvd_updated=len(nvd_data), epss_updated=len(epss_data), feeds=list_feed_metadata(session))
     finally:
         session.close()

@@ -219,11 +219,11 @@ Separate screens per section (navigation sidebar, no single big page per role)
 
 ## Phase 11: Remaining product items [core unless marked]
 
-- [ ] 11.1 Use `known_ransomware_campaign_use` (already in seed intel) as a scoring factor with a configurable weight, shown in the factor breakdown.
-- [ ] 11.2 Add `environment` (prod, dev, test) to assets and use it in scoring and ownership rules.
-- [ ] 11.3 Scheduled jobs (APScheduler or a worker container): SLA scan, exception expiry, connector pulls, KEV feed sync, snapshot writing.
-- [ ] 11.4 Periodic NVD and EPSS refresh from files or APIs with source and date shown in the UI [stretch].
-- [ ] 11.5 SLA breach likelihood forecast [stretch].
+- [x] 11.1 Use `known_ransomware_campaign_use` (already in seed intel) as a scoring factor with a configurable weight, shown in the factor breakdown.
+- [x] 11.2 Add `environment` (prod, dev, test) to assets and use it in scoring and ownership rules.
+- [x] 11.3 Scheduled jobs (APScheduler or a worker container): SLA scan, exception expiry, connector pulls, KEV feed sync, snapshot writing.
+- [x] 11.4 Periodic NVD and EPSS refresh from files or APIs with source and date shown in the UI [stretch].
+- [x] 11.5 SLA breach likelihood forecast [stretch].
 
 ## Phase 12: Measurements for SRS success criteria [core]
 

@@ -214,6 +214,7 @@ export const api = {
   upsertOwnershipRule: (body: Record<string, unknown>) => apiFetch('/api/v1/ownership/rules', { method: 'POST', body: JSON.stringify(body) }),
   getUsers: () => apiFetch<User[]>('/api/users'),
   getSources: () => apiFetch<Array<Record<string, unknown>>>('/api/sources'),
+  getFeedsStatus: () => apiFetch<{ feeds: Array<Record<string, unknown>> }>('/api/v1/feeds/status'),
   getAiStatus: () => apiFetch<Record<string, unknown>>('/api/ai/status'),
   getExecSummary: () => apiFetch<{ answer: string; backend: string }>('/api/ai/executive-summary', { method: 'POST' }),
   askAi: (question: string) => apiFetch<Record<string, unknown>>('/api/ask', { method: 'POST', body: JSON.stringify({ question }) }),

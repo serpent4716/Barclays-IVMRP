@@ -10,7 +10,7 @@ from ..ai.redaction import redact_secrets
 from ..core.crypto import decrypt_secret, encrypt_secret
 from .models import (
     AiPrompt, ApiKey, ArbacRule, Asset, AssetRelationship, AttackPathSnapshot, AuditLog,
-    CategoryGuidance, ConnectorConfig, ExternalTicket, Finding, FindingTimeline,
+    CategoryGuidance, ConnectorConfig, ExternalTicket, FeedMetadata, Finding, FindingTimeline,
     ImportErrorRow, ImportJob, IngestIdempotency, IntelEpss, IntelKev, IntelNvd,
     IntelWeight, LoginAttempt, NotificationLog, OwnershipRule, PipelineRun,
     ReassignmentHistory, RevokedToken, RiskException, RiskSnapshot, SlaBreachEvent,
@@ -36,6 +36,7 @@ def get_assets(session):
             'crown_jewel': bool(r.crown_jewel),
             'sensitive_data': bool(r.sensitive_data),
             'regulatory_relevance': bool(r.regulatory_relevance),
+            'environment': getattr(r, 'environment', 'prod') or 'prod',
             'ip': r.ip,
             'aliases': json.loads(r.aliases) if r.aliases else [],
         }
@@ -56,6 +57,7 @@ def insert_asset(session, a):
         crown_jewel=bool(a.get('crown_jewel')),
         sensitive_data=bool(a.get('sensitive_data')),
         regulatory_relevance=bool(a.get('regulatory_relevance')),
+        environment=a.get('environment', 'prod'),
         ip=a.get('ip'),
         aliases=json.dumps(a.get('aliases', [])),
     ).on_conflict_do_update(
@@ -72,6 +74,7 @@ def insert_asset(session, a):
             crown_jewel=bool(a.get('crown_jewel')),
             sensitive_data=bool(a.get('sensitive_data')),
             regulatory_relevance=bool(a.get('regulatory_relevance')),
+            environment=a.get('environment', 'prod'),
             ip=a.get('ip'),
             aliases=json.dumps(a.get('aliases', [])),
         )
@@ -91,7 +94,9 @@ def get_intel(session):
         )
         for r in session.scalars(select(IntelNvd)).all()
     }
-    kev = [r.cve_id for r in session.scalars(select(IntelKev)).all()]
+    kev_rows = session.scalars(select(IntelKev)).all()
+    kev = [r.cve_id for r in kev_rows]
+    kev_ransomware = {r.cve_id for r in kev_rows if getattr(r, 'known_ransomware_campaign_use', False)}
     epss = {r.cve_id: r.score for r in session.scalars(select(IntelEpss)).all()}
     weights = {r.name: r.weight for r in session.scalars(select(IntelWeight)).all()}
     rel_rows = session.scalars(select(AssetRelationship)).all()
@@ -112,7 +117,7 @@ def get_intel(session):
     ]
     arbac_rules = get_arbac_rules(session)
     return dict(
-        nvd=nvd, kev=kev, epss=epss, weights=weights,
+        nvd=nvd, kev=kev, kev_ransomware=kev_ransomware, epss=epss, weights=weights,
         relationships=rel, relationships_detailed=rel_detailed,
         arbac_rules=arbac_rules,
     )
@@ -866,6 +871,47 @@ def list_risk_snapshots(session, limit=60):
         }
         for r in rows
     ]
+
+
+def upsert_feed_metadata(session, feed_name, source, records_count, status='ok'):
+    now_str = str(dt.datetime.now())[:19]
+    stmt = pg_insert(FeedMetadata).values(
+        feed_name=feed_name,
+        source=source,
+        refreshed_at=now_str,
+        records_count=int(records_count),
+        status=status,
+    ).on_conflict_do_update(
+        index_elements=['feed_name'],
+        set_=dict(source=source, refreshed_at=now_str, records_count=int(records_count), status=status),
+    )
+    session.execute(stmt)
+    session.commit()
+
+
+def list_feed_metadata(session):
+    rows = session.scalars(select(FeedMetadata).order_by(FeedMetadata.feed_name.asc())).all()
+    return [
+        {
+            'feed_name': r.feed_name,
+            'source': r.source,
+            'refreshed_at': r.refreshed_at,
+            'records_count': r.records_count,
+            'status': r.status,
+        }
+        for r in rows
+    ]
+
+
+def upsert_epss_batch(session, epss_dict):
+    for cve_id, score in epss_dict.items():
+        stmt = pg_insert(IntelEpss).values(cve_id=cve_id, score=float(score)).on_conflict_do_update(
+            index_elements=['cve_id'],
+            set_=dict(score=float(score)),
+        )
+        session.execute(stmt)
+    session.commit()
+    return len(epss_dict)
 
 
 def _compute_audit_hash(prev_hash, ts, user, action, detail, object_type, object_id):
@@ -2059,6 +2105,47 @@ def list_risk_snapshots(session, limit=60):
     ]
 
 
+def upsert_feed_metadata(session, feed_name, source, records_count, status='ok'):
+    now_str = str(dt.datetime.now())[:19]
+    stmt = pg_insert(FeedMetadata).values(
+        feed_name=feed_name,
+        source=source,
+        refreshed_at=now_str,
+        records_count=int(records_count),
+        status=status,
+    ).on_conflict_do_update(
+        index_elements=['feed_name'],
+        set_=dict(source=source, refreshed_at=now_str, records_count=int(records_count), status=status),
+    )
+    session.execute(stmt)
+    session.commit()
+
+
+def list_feed_metadata(session):
+    rows = session.scalars(select(FeedMetadata).order_by(FeedMetadata.feed_name.asc())).all()
+    return [
+        {
+            'feed_name': r.feed_name,
+            'source': r.source,
+            'refreshed_at': r.refreshed_at,
+            'records_count': r.records_count,
+            'status': r.status,
+        }
+        for r in rows
+    ]
+
+
+def upsert_epss_batch(session, epss_dict):
+    for cve_id, score in epss_dict.items():
+        stmt = pg_insert(IntelEpss).values(cve_id=cve_id, score=float(score)).on_conflict_do_update(
+            index_elements=['cve_id'],
+            set_=dict(score=float(score)),
+        )
+        session.execute(stmt)
+    session.commit()
+    return len(epss_dict)
+
+
 def mark_import_error_resolved(session, error_id):
     row = session.get(ImportErrorRow, error_id)
     if row:
@@ -2702,6 +2789,47 @@ def list_risk_snapshots(session, limit=60):
     ]
 
 
+def upsert_feed_metadata(session, feed_name, source, records_count, status='ok'):
+    now_str = str(dt.datetime.now())[:19]
+    stmt = pg_insert(FeedMetadata).values(
+        feed_name=feed_name,
+        source=source,
+        refreshed_at=now_str,
+        records_count=int(records_count),
+        status=status,
+    ).on_conflict_do_update(
+        index_elements=['feed_name'],
+        set_=dict(source=source, refreshed_at=now_str, records_count=int(records_count), status=status),
+    )
+    session.execute(stmt)
+    session.commit()
+
+
+def list_feed_metadata(session):
+    rows = session.scalars(select(FeedMetadata).order_by(FeedMetadata.feed_name.asc())).all()
+    return [
+        {
+            'feed_name': r.feed_name,
+            'source': r.source,
+            'refreshed_at': r.refreshed_at,
+            'records_count': r.records_count,
+            'status': r.status,
+        }
+        for r in rows
+    ]
+
+
+def upsert_epss_batch(session, epss_dict):
+    for cve_id, score in epss_dict.items():
+        stmt = pg_insert(IntelEpss).values(cve_id=cve_id, score=float(score)).on_conflict_do_update(
+            index_elements=['cve_id'],
+            set_=dict(score=float(score)),
+        )
+        session.execute(stmt)
+    session.commit()
+    return len(epss_dict)
+
+
 def upsert_relationship(session, rel):
     now_str = str(dt.datetime.now())[:19]
     stmt = pg_insert(AssetRelationship).values(
@@ -3332,6 +3460,47 @@ def list_risk_snapshots(session, limit=60):
         }
         for r in rows
     ]
+
+
+def upsert_feed_metadata(session, feed_name, source, records_count, status='ok'):
+    now_str = str(dt.datetime.now())[:19]
+    stmt = pg_insert(FeedMetadata).values(
+        feed_name=feed_name,
+        source=source,
+        refreshed_at=now_str,
+        records_count=int(records_count),
+        status=status,
+    ).on_conflict_do_update(
+        index_elements=['feed_name'],
+        set_=dict(source=source, refreshed_at=now_str, records_count=int(records_count), status=status),
+    )
+    session.execute(stmt)
+    session.commit()
+
+
+def list_feed_metadata(session):
+    rows = session.scalars(select(FeedMetadata).order_by(FeedMetadata.feed_name.asc())).all()
+    return [
+        {
+            'feed_name': r.feed_name,
+            'source': r.source,
+            'refreshed_at': r.refreshed_at,
+            'records_count': r.records_count,
+            'status': r.status,
+        }
+        for r in rows
+    ]
+
+
+def upsert_epss_batch(session, epss_dict):
+    for cve_id, score in epss_dict.items():
+        stmt = pg_insert(IntelEpss).values(cve_id=cve_id, score=float(score)).on_conflict_do_update(
+            index_elements=['cve_id'],
+            set_=dict(score=float(score)),
+        )
+        session.execute(stmt)
+    session.commit()
+    return len(epss_dict)
 
 
 def upsert_arbac_rule(session, rule):
@@ -3998,3 +4167,44 @@ def list_risk_snapshots(session, limit=60):
         }
         for r in rows
     ]
+
+
+def upsert_feed_metadata(session, feed_name, source, records_count, status='ok'):
+    now_str = str(dt.datetime.now())[:19]
+    stmt = pg_insert(FeedMetadata).values(
+        feed_name=feed_name,
+        source=source,
+        refreshed_at=now_str,
+        records_count=int(records_count),
+        status=status,
+    ).on_conflict_do_update(
+        index_elements=['feed_name'],
+        set_=dict(source=source, refreshed_at=now_str, records_count=int(records_count), status=status),
+    )
+    session.execute(stmt)
+    session.commit()
+
+
+def list_feed_metadata(session):
+    rows = session.scalars(select(FeedMetadata).order_by(FeedMetadata.feed_name.asc())).all()
+    return [
+        {
+            'feed_name': r.feed_name,
+            'source': r.source,
+            'refreshed_at': r.refreshed_at,
+            'records_count': r.records_count,
+            'status': r.status,
+        }
+        for r in rows
+    ]
+
+
+def upsert_epss_batch(session, epss_dict):
+    for cve_id, score in epss_dict.items():
+        stmt = pg_insert(IntelEpss).values(cve_id=cve_id, score=float(score)).on_conflict_do_update(
+            index_elements=['cve_id'],
+            set_=dict(score=float(score)),
+        )
+        session.execute(stmt)
+    session.commit()
+    return len(epss_dict)

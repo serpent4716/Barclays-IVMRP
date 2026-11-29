@@ -127,3 +127,41 @@ def compute_aging_report(tasks: dict, findings: dict, assets: dict, today=None) 
         'by_urgency': by_urgency,
         'by_business_unit': by_bu,
     }
+
+
+def compute_sla_breach_forecast(tasks: dict, findings: dict, today=None) -> list[dict]:
+    """Predicts SLA breach likelihood (0.0-1.0) for open tasks from remaining time and status."""
+    today = today or get_today()
+    out = []
+    for t in tasks.values():
+        if t['status'] in ('REMEDIATED', 'VERIFIED', 'CLOSED') or t.get('sla_paused_at'):
+            continue
+        f = findings.get(t['finding_id'], {})
+        if f.get('status') == 'EXCEPTION_APPROVED':
+            continue
+        days_left = (dt.date.fromisoformat(t['due_date']) - today).days
+        if days_left < 0:
+            prob = 1.0
+        elif days_left == 0:
+            prob = 0.9
+        elif days_left <= 2:
+            prob = 0.75 if t['status'] == 'ASSIGNED' else 0.55
+        elif days_left <= 7:
+            prob = 0.45 if t['status'] == 'ASSIGNED' else 0.25
+        else:
+            prob = 0.1
+        tier = 'CRITICAL' if prob >= 0.8 else ('HIGH' if prob >= 0.5 else ('MODERATE' if prob >= 0.25 else 'LOW'))
+        out.append({
+            'task_id': t['task_id'],
+            'finding_id': t['finding_id'],
+            'cve_id': t['cve_id'],
+            'asset_name': t['asset_name'],
+            'fix_team': t['fix_team'],
+            'urgency': t['urgency'],
+            'due_date': t['due_date'],
+            'days_remaining': days_left,
+            'breach_probability': prob,
+            'forecast_tier': tier,
+        })
+    out.sort(key=lambda x: (-x['breach_probability'], x['days_remaining']))
+    return out

@@ -59,13 +59,20 @@ def score_finding(f, assets, intel, attack_paths):
         return _score_secret_exposure(f, a, w, on_path)
 
     kev = f['cve_id'] in intel['kev']
+    rw = f['cve_id'] in intel.get('kev_ransomware', set())
     ep = intel['epss'].get(f['cve_id'], 0)
+    env = (a.get('environment') or 'prod').lower()
+    env_mult = {'prod': 1.0, 'test': 0.4, 'dev': 0.0}.get(env, 1.0)
+    w_rw = float(w.get('ransomware', 5.0))
+    w_env = float(w.get('environment', 5.0))
     fx = [
         ('CVSS', f['cvss_score'], f['cvss_score'] / 10 * w['cvss'], w['cvss']),
         ('Known Exploited (KEV)', kev, w['kev'] * kev, w['kev']),
+        ('Ransomware Campaign', rw, w_rw * rw, w_rw),
         ('EPSS', ep, ep * w['epss'], w['epss']),
         ('Internet Exposure', a['internet_exposed'], w['internet'] * a['internet_exposed'], w['internet']),
         ('Asset Criticality', a['criticality'].upper(), CRIT_MAP[a['criticality']] / 10 * w['criticality'], w['criticality']),
+        ('Environment', env.upper(), round(w_env * env_mult, 2), w_env),
         ('Sensitive Data', a['sensitive_data'], w['sensitive'] * a['sensitive_data'], w['sensitive']),
         ('Regulatory Impact', a['regulatory_relevance'], w['regulatory'] * a['regulatory_relevance'], w['regulatory']),
         ('Attack Path Influence', on_path, ap_pts, w['attack_path']),

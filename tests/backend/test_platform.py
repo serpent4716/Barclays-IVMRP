@@ -103,7 +103,7 @@ class TestIVMRPPlatform(unittest.TestCase):
         res_risk = self.client.get(f"/api/findings/{log4shell['finding_id']}/risk", headers=self._auth_header('analyst'))
         self.assertEqual(res_risk.status_code, 200)
         factors = res_risk.json['risk_factors']
-        self.assertEqual(len(factors), 8)
+        self.assertEqual(len(factors), 10)
         cvss_f = next(x for x in factors if x['factor'] == 'CVSS')
         self.assertEqual(cvss_f['points'], 30.0)
 
@@ -1614,6 +1614,56 @@ class TestIVMRPPlatform(unittest.TestCase):
         st = self.client.get('/api/ai/status', headers=analyst_auth).json
         if not st['gemini_configured'] and not st['ollama_configured']:
             self.skipTest('No live Gemini or Ollama backend reachable; rules benchmark 10/10 verified')
+
+    def test_49_ransomware_and_environment_scoring(self):
+        """Phase 11.1 & 11.2: Ransomware campaign factor and asset environment (prod/test/dev) in scoring."""
+        from backend.app.scoring.score import score_finding
+
+        assets_map = {
+            'A-PROD': {'asset_id': 'A-PROD', 'name': 'api-prod', 'criticality': 'medium', 'internet_exposed': False, 'sensitive_data': False, 'regulatory_relevance': False, 'environment': 'prod'},
+            'A-DEV': {'asset_id': 'A-DEV', 'name': 'api-dev', 'criticality': 'medium', 'internet_exposed': False, 'sensitive_data': False, 'regulatory_relevance': False, 'environment': 'dev'},
+        }
+        intel = {
+            'kev': ['CVE-RW-1'],
+            'kev_ransomware': {'CVE-RW-1'},
+            'epss': {'CVE-RW-1': 0.5},
+            'weights': {'cvss': 30, 'kev': 20, 'epss': 15, 'internet': 10, 'criticality': 10, 'sensitive': 5, 'regulatory': 3, 'attack_path': 7, 'ransomware': 5, 'environment': 5},
+        }
+        sc_prod, _, _, fx_prod = score_finding({'asset_id': 'A-PROD', 'cve_id': 'CVE-RW-1', 'cvss_score': 7.5}, assets_map, intel, [])
+        sc_dev, _, _, _ = score_finding({'asset_id': 'A-DEV', 'cve_id': 'CVE-RW-1', 'cvss_score': 7.5}, assets_map, intel, [])
+        self.assertGreater(sc_prod, sc_dev)
+        rw_f = next(x for x in fx_prod if x['factor'] == 'Ransomware Campaign')
+        env_f = next(x for x in fx_prod if x['factor'] == 'Environment')
+        self.assertEqual(rw_f['points'], 5.0)
+        self.assertEqual(env_f['points'], 5.0)
+
+    def test_50_scheduler_intel_refresh_and_sla_forecast(self):
+        """Phase 11.3, 11.4, 11.5: Scheduled cycle, NVD/EPSS refresh with metadata, and SLA breach forecast."""
+        admin_auth = self._auth_header('admin')
+        analyst_auth = self._auth_header('analyst')
+
+        r_sch = self.client.post('/api/v1/jobs/run-scheduled', headers=admin_auth)
+        self.assertEqual(r_sch.status_code, 200)
+        self.assertIn('canonical_findings', r_sch.json['summary'])
+        st = self.client.get('/api/v1/jobs/schedule', headers=analyst_auth)
+        self.assertEqual(st.status_code, 200)
+        self.assertEqual(st.json['status'], 'ok')
+
+        r_ref = self.client.post('/api/v1/feeds/refresh-intel', json={
+            'source': 'nvd-epss-manual',
+            'nvd': {'CVE-2026-1111': {'title': 'Refreshed CVE', 'cvss_score': 8.0, 'cwe': 'CWE-79', 'category': 'web-app'}},
+            'epss': {'CVE-2026-1111': 0.82},
+        }, headers=admin_auth)
+        self.assertEqual(r_ref.status_code, 200)
+        self.assertEqual(r_ref.json['nvd_updated'], 1)
+        self.assertEqual(r_ref.json['epss_updated'], 1)
+        feeds = self.client.get('/api/v1/feeds/status', headers=analyst_auth).json['feeds']
+        self.assertTrue(any(f['feed_name'] == 'nvd' and f['source'] == 'nvd-epss-manual' for f in feeds))
+
+        fc = self.client.get('/api/v1/sla/forecast', headers=analyst_auth)
+        self.assertEqual(fc.status_code, 200)
+        self.assertGreater(len(fc.json['forecast']), 0)
+        self.assertIn('breach_probability', fc.json['forecast'][0])
 
 
 if __name__ == '__main__':

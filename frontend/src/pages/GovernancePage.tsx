@@ -8,6 +8,7 @@ export function GovernancePage() {
   const rulesQ = useQuery({ queryKey: ['ownership-rules'], queryFn: api.getOwnershipRules });
   const usersQ = useQuery({ queryKey: ['users'], queryFn: api.getUsers });
   const aiQ = useQuery({ queryKey: ['ai-status'], queryFn: api.getAiStatus });
+  const feedsQ = useQuery({ queryKey: ['feeds-status'], queryFn: api.getFeedsStatus });
 
   if (cfgQ.isLoading) return <div className="card">Loading governance settings...</div>;
   if (cfgQ.error) return <ErrorState message={cfgQ.error.message} onRetry={cfgQ.refetch} />;
@@ -31,9 +32,13 @@ export function GovernancePage() {
           ))}
         </div>
         <div className="card">
-          <h2>AI Backend Status</h2>
-          <p className="muted">Active backend: <strong>{String(aiQ.data?.active_backend || 'rules')}</strong></p>
-          <p className="muted">Model: <code>{String(aiQ.data?.model || 'rule-engine')}</code></p>
+          <h2>AI Backend &amp; Threat Feeds</h2>
+          <p className="muted">Active backend: <strong>{String(aiQ.data?.active_backend || 'rules')}</strong> (<code>{String(aiQ.data?.model || 'rule-engine')}</code>)</p>
+          {(feedsQ.data?.feeds || []).map((fd) => (
+            <div key={String(fd.feed_name)} className="muted" style={{ marginTop: 4 }}>
+              Feed <strong>{String(fd.feed_name).toUpperCase()}</strong>: {String(fd.source)} · {String(fd.refreshed_at)} ({String(fd.records_count)} records)
+            </div>
+          ))}
         </div>
       </div>
 

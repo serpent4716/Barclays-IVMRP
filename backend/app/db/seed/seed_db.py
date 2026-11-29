@@ -8,7 +8,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from werkzeug.security import generate_password_hash
 from ...core.config import SEED_DIR, is_demo_mode
 from ..models import (
-    AiPrompt, ArbacRule, Asset, AssetRelationship, CategoryGuidance, IntelEpss, IntelKev,
+    AiPrompt, ArbacRule, Asset, AssetRelationship, CategoryGuidance, FeedMetadata, IntelEpss, IntelKev,
     IntelNvd, IntelWeight, OwnershipRule, RiskSnapshot, SlaEscalationRule, SourceConfig, SourceRecord,
     TeamDescription, TeamRouting, TeamUrgency, User
 )
@@ -45,6 +45,8 @@ def seed_from_json(session):
     """Idempotently loads default JSON files from data/seed/ into PostgreSQL."""
     if os.path.exists(os.path.join(SEED_DIR, 'assets.json')):
         for a in _read_json('assets'):
+            aname = a['name'].lower()
+            env = a.get('environment') or ('dev' if ('dev' in aname or 'laptop' in aname) else ('test' if ('test' in aname or 'staging' in aname) else 'prod'))
             stmt = pg_insert(Asset).values(
                 asset_id=a['asset_id'],
                 name=a['name'],
@@ -58,6 +60,7 @@ def seed_from_json(session):
                 crown_jewel=bool(a.get('crown_jewel')),
                 sensitive_data=bool(a.get('sensitive_data')),
                 regulatory_relevance=bool(a.get('regulatory_relevance')),
+                environment=env,
                 ip=a.get('ip'),
                 aliases=json.dumps(a.get('aliases', [])),
             ).on_conflict_do_nothing(index_elements=['asset_id'])
@@ -76,8 +79,13 @@ def seed_from_json(session):
             ).on_conflict_do_nothing(index_elements=['cve_id'])
             session.execute(stmt)
 
-        for cve_id in intel_data.get('kev', []):
-            stmt = pg_insert(IntelKev).values(cve_id=cve_id).on_conflict_do_nothing(index_elements=['cve_id'])
+        kev_raw = intel_data.get('kev', {})
+        kev_items = kev_raw.items() if isinstance(kev_raw, dict) else [(c, {}) for c in kev_raw]
+        for cve_id, meta in kev_items:
+            rw = bool((meta or {}).get('known_ransomware_campaign_use', False))
+            stmt = pg_insert(IntelKev).values(
+                cve_id=cve_id, known_ransomware_campaign_use=rw
+            ).on_conflict_do_nothing(index_elements=['cve_id'])
             session.execute(stmt)
 
         for cve_id, ep in intel_data.get('epss', {}).items():
@@ -91,11 +99,19 @@ def seed_from_json(session):
                 ).on_conflict_do_nothing(index_elements=['source_asset_id', 'target_asset_id'])
                 session.execute(stmt)
 
-        for w_name, w_val in intel_data.get('weights', {}).items():
+        weights = dict(intel_data.get('weights', {}))
+        weights.setdefault('ransomware', 5.0)
+        weights.setdefault('environment', 5.0)
+        for w_name, w_val in weights.items():
             stmt = pg_insert(IntelWeight).values(
                 name=w_name, weight=float(w_val)
             ).on_conflict_do_nothing(index_elements=['name'])
             session.execute(stmt)
+        now_str = str(dt.datetime.now())[:19]
+        for fname, cnt in [('nvd', len(intel_data.get('nvd', {}))), ('kev', len(intel_data.get('kev', {}))), ('epss', len(intel_data.get('epss', {})))]:
+            session.execute(pg_insert(FeedMetadata).values(
+                feed_name=fname, source='seed:intel.json', refreshed_at=now_str, records_count=cnt, status='ok'
+            ).on_conflict_do_nothing(index_elements=['feed_name']))
 
     if os.path.exists(os.path.join(SEED_DIR, 'teams.json')):
         teams_data = _read_json('teams')

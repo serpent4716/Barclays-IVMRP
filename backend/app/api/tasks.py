@@ -14,7 +14,7 @@ from ..db.repository import (
     reassign_task, record_finding_timeline, update_task_status,
     upsert_ownership_rule, upsert_sla_escalation_rule,
 )
-from ..workflow.sla import compute_aging_report, is_overdue, run_sla_and_expiry_scan
+from ..workflow.sla import compute_aging_report, compute_sla_breach_forecast, is_overdue, run_sla_and_expiry_scan
 from ..workflow.state_machine import validate_transition
 
 bp = Blueprint('tasks_api', __name__)
@@ -417,5 +417,17 @@ def sla_aging_report_api():
         findings = get_findings(conn)
         assets = get_assets(conn)
         return jsonify(compute_aging_report(tasks, findings, assets))
+    finally:
+        conn.close()
+
+
+@bp.get('/api/v1/sla/forecast')
+@need()
+def sla_forecast_api():
+    conn = get_connection()
+    try:
+        tasks = get_tasks(conn)
+        findings = get_findings(conn)
+        return jsonify(forecast=compute_sla_breach_forecast(tasks, findings))
     finally:
         conn.close()
