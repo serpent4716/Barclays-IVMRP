@@ -1469,6 +1469,60 @@ class TestIVMRPPlatform(unittest.TestCase):
         self.assertGreaterEqual(len(logs), 1)
         self.assertEqual(logs[0]['status'], 'SENT')
 
+    def test_44_operational_queues_health_and_team_metrics(self):
+        """Phase 8.1, 8.2, 8.3: Operational queues, import/connector health, team aging & throughput."""
+        analyst_auth = self._auth_header('analyst')
+
+        q = self.client.get('/api/v1/metrics/queues', headers=analyst_auth)
+        self.assertEqual(q.status_code, 200)
+        for k in ('awaiting_triage', 'unowned', 'overdue_by_owner_and_sla', 'due_in_48h', 'reopened', 'pending_verification', 'counts'):
+            self.assertIn(k, q.json)
+
+        h = self.client.get('/api/v1/metrics/health', headers=analyst_auth)
+        self.assertEqual(h.status_code, 200)
+        for k in ('imports', 'connectors', 'stale_sources'):
+            self.assertIn(k, h.json)
+
+        tm = self.client.get('/api/v1/metrics/teams', headers=analyst_auth)
+        self.assertEqual(tm.status_code, 200)
+        for k in ('workload', 'aging', 'throughput_closed_per_week'):
+            self.assertIn(k, tm.json)
+        self.assertGreater(len(tm.json['workload']), 0)
+
+    def test_45_executive_metrics_snapshots_and_recommendations(self):
+        """Phase 8.4-8.9: Risk snapshots, synthetic history label, executive metrics, and deterministic recommendations."""
+        analyst_auth = self._auth_header('analyst')
+
+        ex = self.client.get('/api/v1/metrics/executive', headers=analyst_auth)
+        self.assertEqual(ex.status_code, 200)
+        data = ex.json
+        for k in (
+            'risk_trend', 'baseline_risk', 'current_risk', 'risk_reduction_pct',
+            'mttr_by_urgency', 'sla_compliance_pct', 'risk_accepted',
+            'business_service_heatmap', 'top_risky_business_services',
+            'internet_facing_exposure', 'crown_jewel_exposure',
+            'attack_paths_to_crown_jewels', 'top_risky_assets',
+        ):
+            self.assertIn(k, data)
+
+        # Synthetic demo history is explicitly labeled and live snapshot exists after pipeline run
+        labels = [s['label'] for s in data['risk_trend']]
+        self.assertIn('synthetic demo history', labels)
+        self.assertIn('live snapshot', labels)
+        self.assertGreater(len(data['top_risky_assets']), 0)
+        self.assertGreater(len(data['business_service_heatmap']), 0)
+
+        # Deterministic recommendations
+        rec = self.client.get('/api/v1/recommendations', headers=analyst_auth)
+        self.assertEqual(rec.status_code, 200)
+        recs = rec.json['recommendations']
+        self.assertGreater(len(recs), 0)
+        self.assertIn('risk_reduction_per_effort', recs[0])
+        self.assertIn('paths_broken', recs[0])
+        # Sorted descending by priority_score
+        scores = [r['priority_score'] for r in recs]
+        self.assertEqual(scores, sorted(scores, reverse=True))
+
 
 if __name__ == '__main__':
     unittest.main()

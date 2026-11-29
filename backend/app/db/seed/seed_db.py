@@ -9,7 +9,7 @@ from werkzeug.security import generate_password_hash
 from ...core.config import SEED_DIR, is_demo_mode
 from ..models import (
     AiPrompt, ArbacRule, Asset, AssetRelationship, CategoryGuidance, IntelEpss, IntelKev,
-    IntelNvd, IntelWeight, OwnershipRule, SlaEscalationRule, SourceConfig, SourceRecord,
+    IntelNvd, IntelWeight, OwnershipRule, RiskSnapshot, SlaEscalationRule, SourceConfig, SourceRecord,
     TeamDescription, TeamRouting, TeamUrgency, User
 )
 from ..session import get_session, init_db
@@ -221,11 +221,40 @@ def seed_workflow_rules(session):
     session.commit()
 
 
+def seed_synthetic_risk_history(session):
+    """Seeds 4 weeks of labeled synthetic demo history if risk_snapshots is empty (Phase 8.8)."""
+    cnt = session.scalar(select(func.count()).select_from(RiskSnapshot))
+    if cnt and cnt > 0:
+        return
+    today = dt.date.today()
+    now_str = str(dt.datetime.now())[:19]
+    points = [
+        (21, 1420.0, 540.0, {'EMERGENCY': 5, 'HIGH': 7, 'MEDIUM': 5, 'LOW': 3}, 6),
+        (14, 1340.0, 490.0, {'EMERGENCY': 4, 'HIGH': 7, 'MEDIUM': 5, 'LOW': 3}, 5),
+        (7, 1260.0, 450.0, {'EMERGENCY': 4, 'HIGH': 6, 'MEDIUM': 5, 'LOW': 3}, 4),
+        (1, 1180.0, 410.0, {'EMERGENCY': 3, 'HIGH': 6, 'MEDIUM': 5, 'LOW': 3}, 3),
+    ]
+    for days_ago, tot, exp, urg, ap_cnt in points:
+        session.add(RiskSnapshot(
+            snapshot_date=str(today - dt.timedelta(days=days_ago)),
+            total_risk=tot,
+            exposed_risk=exp,
+            per_bu_json=json.dumps({'Core Banking': round(tot * 0.45, 1), 'Payments': round(tot * 0.35, 1), 'Corporate': round(tot * 0.2, 1)}),
+            per_service_json=json.dumps({'Payment Gateway': round(tot * 0.4, 1), 'Core Ledger': round(tot * 0.35, 1), 'Web Portal': round(tot * 0.25, 1)}),
+            urgency_mix_json=json.dumps(urg),
+            attack_paths_count=ap_cnt,
+            is_synthetic=True,
+            created_at=now_str,
+        ))
+    session.commit()
+
+
 def seed_all(session):
     seed_from_json(session)
     seed_default_users(session)
     seed_arbac_rules(session)
     seed_workflow_rules(session)
+    seed_synthetic_risk_history(session)
 
 
 if __name__ == '__main__':

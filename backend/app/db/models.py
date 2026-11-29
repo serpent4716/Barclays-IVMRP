@@ -490,3 +490,21 @@ class NotificationLog(Base):
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class RiskSnapshot(Base):
+    __tablename__ = 'risk_snapshots'
+    __table_args__ = (
+        Index('ix_risk_snapshots_date', 'snapshot_date'),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    snapshot_date: Mapped[str] = mapped_column(String(32), nullable=False)
+    total_risk: Mapped[float] = mapped_column(Float, nullable=False)
+    exposed_risk: Mapped[float] = mapped_column(Float, nullable=False)
+    per_bu_json: Mapped[str] = mapped_column(Text, nullable=False)
+    per_service_json: Mapped[str] = mapped_column(Text, nullable=False)
+    urgency_mix_json: Mapped[str] = mapped_column(Text, nullable=False)
+    attack_paths_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    is_synthetic: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)

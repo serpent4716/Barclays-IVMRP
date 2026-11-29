@@ -6,11 +6,12 @@ from ..db.repository import (
     get_assets, get_intel, get_ownership_rules, get_teams, get_sources, get_findings,
     get_or_create_finding_id, get_or_create_task_id,
     upsert_canonical_finding_and_task, log_pipeline_run, log_audit,
-    save_attack_path_snapshot,
+    save_attack_path_snapshot, save_risk_snapshot,
 )
 from ..graph.path_engine import compute_choke_points, compute_detailed_paths, compute_paths
 from ..scoring.score import score_finding, risk_level
 from ..scoring.urgency import compute_urgency
+from ..workflow.metrics import build_risk_snapshot_payload
 from ..workflow.ownership import evaluate_ownership
 from ..workflow.sla import compute_sla_category
 from .normalize import normalize_record
@@ -87,6 +88,10 @@ def run_pipeline(database_url=None, actor=None):
         save_attack_path_snapshot(
             session, 'pipeline', detailed_res['detailed_paths'],
             choke_pts, detailed_res['arbac']['role_patterns'],
+        )
+        save_risk_snapshot(
+            session,
+            build_risk_snapshot_payload(assets, findings, len(detailed_res['detailed_paths'])),
         )
         duplicates_merged = raw_count - len(errors) - len(findings)
         log_pipeline_run(session, len(sources), raw_count, len(findings), duplicates_merged, errors)

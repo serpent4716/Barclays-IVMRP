@@ -13,7 +13,7 @@ from .models import (
     CategoryGuidance, ConnectorConfig, ExternalTicket, Finding, FindingTimeline,
     ImportErrorRow, ImportJob, IngestIdempotency, IntelEpss, IntelKev, IntelNvd,
     IntelWeight, LoginAttempt, NotificationLog, OwnershipRule, PipelineRun,
-    ReassignmentHistory, RevokedToken, RiskException, SlaBreachEvent,
+    ReassignmentHistory, RevokedToken, RiskException, RiskSnapshot, SlaBreachEvent,
     SlaEscalationRule, SourceConfig, SourceRecord, Task, TaskNote, TeamDescription,
     TeamRouting, TeamUrgency, User
 )
@@ -824,6 +824,44 @@ def list_notification_logs(session, limit=100):
             'payload': json.loads(r.payload_json),
             'status': r.status,
             'error': r.error,
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
+def save_risk_snapshot(session, snap):
+    now_str = str(dt.datetime.now())[:19]
+    row = RiskSnapshot(
+        snapshot_date=snap['snapshot_date'],
+        total_risk=float(snap['total_risk']),
+        exposed_risk=float(snap['exposed_risk']),
+        per_bu_json=json.dumps(snap['per_bu']),
+        per_service_json=json.dumps(snap['per_service']),
+        urgency_mix_json=json.dumps(snap['urgency_mix']),
+        attack_paths_count=int(snap.get('attack_paths_count', 0)),
+        is_synthetic=bool(snap.get('is_synthetic', False)),
+        created_at=now_str,
+    )
+    session.add(row)
+    session.commit()
+    return row.id
+
+
+def list_risk_snapshots(session, limit=60):
+    rows = session.scalars(select(RiskSnapshot).order_by(RiskSnapshot.snapshot_date.asc(), RiskSnapshot.id.asc()).limit(limit)).all()
+    return [
+        {
+            'id': r.id,
+            'snapshot_date': r.snapshot_date,
+            'total_risk': float(r.total_risk),
+            'exposed_risk': float(r.exposed_risk),
+            'per_bu': json.loads(r.per_bu_json),
+            'per_service': json.loads(r.per_service_json),
+            'urgency_mix': json.loads(r.urgency_mix_json),
+            'attack_paths_count': r.attack_paths_count,
+            'is_synthetic': bool(r.is_synthetic),
+            'label': 'synthetic demo history' if r.is_synthetic else 'live snapshot',
             'created_at': r.created_at,
         }
         for r in rows
@@ -1983,6 +2021,44 @@ def list_notification_logs(session, limit=100):
     ]
 
 
+def save_risk_snapshot(session, snap):
+    now_str = str(dt.datetime.now())[:19]
+    row = RiskSnapshot(
+        snapshot_date=snap['snapshot_date'],
+        total_risk=float(snap['total_risk']),
+        exposed_risk=float(snap['exposed_risk']),
+        per_bu_json=json.dumps(snap['per_bu']),
+        per_service_json=json.dumps(snap['per_service']),
+        urgency_mix_json=json.dumps(snap['urgency_mix']),
+        attack_paths_count=int(snap.get('attack_paths_count', 0)),
+        is_synthetic=bool(snap.get('is_synthetic', False)),
+        created_at=now_str,
+    )
+    session.add(row)
+    session.commit()
+    return row.id
+
+
+def list_risk_snapshots(session, limit=60):
+    rows = session.scalars(select(RiskSnapshot).order_by(RiskSnapshot.snapshot_date.asc(), RiskSnapshot.id.asc()).limit(limit)).all()
+    return [
+        {
+            'id': r.id,
+            'snapshot_date': r.snapshot_date,
+            'total_risk': float(r.total_risk),
+            'exposed_risk': float(r.exposed_risk),
+            'per_bu': json.loads(r.per_bu_json),
+            'per_service': json.loads(r.per_service_json),
+            'urgency_mix': json.loads(r.urgency_mix_json),
+            'attack_paths_count': r.attack_paths_count,
+            'is_synthetic': bool(r.is_synthetic),
+            'label': 'synthetic demo history' if r.is_synthetic else 'live snapshot',
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
 def mark_import_error_resolved(session, error_id):
     row = session.get(ImportErrorRow, error_id)
     if row:
@@ -2588,6 +2664,44 @@ def list_notification_logs(session, limit=100):
     ]
 
 
+def save_risk_snapshot(session, snap):
+    now_str = str(dt.datetime.now())[:19]
+    row = RiskSnapshot(
+        snapshot_date=snap['snapshot_date'],
+        total_risk=float(snap['total_risk']),
+        exposed_risk=float(snap['exposed_risk']),
+        per_bu_json=json.dumps(snap['per_bu']),
+        per_service_json=json.dumps(snap['per_service']),
+        urgency_mix_json=json.dumps(snap['urgency_mix']),
+        attack_paths_count=int(snap.get('attack_paths_count', 0)),
+        is_synthetic=bool(snap.get('is_synthetic', False)),
+        created_at=now_str,
+    )
+    session.add(row)
+    session.commit()
+    return row.id
+
+
+def list_risk_snapshots(session, limit=60):
+    rows = session.scalars(select(RiskSnapshot).order_by(RiskSnapshot.snapshot_date.asc(), RiskSnapshot.id.asc()).limit(limit)).all()
+    return [
+        {
+            'id': r.id,
+            'snapshot_date': r.snapshot_date,
+            'total_risk': float(r.total_risk),
+            'exposed_risk': float(r.exposed_risk),
+            'per_bu': json.loads(r.per_bu_json),
+            'per_service': json.loads(r.per_service_json),
+            'urgency_mix': json.loads(r.urgency_mix_json),
+            'attack_paths_count': r.attack_paths_count,
+            'is_synthetic': bool(r.is_synthetic),
+            'label': 'synthetic demo history' if r.is_synthetic else 'live snapshot',
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
 def upsert_relationship(session, rel):
     now_str = str(dt.datetime.now())[:19]
     stmt = pg_insert(AssetRelationship).values(
@@ -3176,6 +3290,44 @@ def list_notification_logs(session, limit=100):
             'payload': json.loads(r.payload_json),
             'status': r.status,
             'error': r.error,
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
+def save_risk_snapshot(session, snap):
+    now_str = str(dt.datetime.now())[:19]
+    row = RiskSnapshot(
+        snapshot_date=snap['snapshot_date'],
+        total_risk=float(snap['total_risk']),
+        exposed_risk=float(snap['exposed_risk']),
+        per_bu_json=json.dumps(snap['per_bu']),
+        per_service_json=json.dumps(snap['per_service']),
+        urgency_mix_json=json.dumps(snap['urgency_mix']),
+        attack_paths_count=int(snap.get('attack_paths_count', 0)),
+        is_synthetic=bool(snap.get('is_synthetic', False)),
+        created_at=now_str,
+    )
+    session.add(row)
+    session.commit()
+    return row.id
+
+
+def list_risk_snapshots(session, limit=60):
+    rows = session.scalars(select(RiskSnapshot).order_by(RiskSnapshot.snapshot_date.asc(), RiskSnapshot.id.asc()).limit(limit)).all()
+    return [
+        {
+            'id': r.id,
+            'snapshot_date': r.snapshot_date,
+            'total_risk': float(r.total_risk),
+            'exposed_risk': float(r.exposed_risk),
+            'per_bu': json.loads(r.per_bu_json),
+            'per_service': json.loads(r.per_service_json),
+            'urgency_mix': json.loads(r.urgency_mix_json),
+            'attack_paths_count': r.attack_paths_count,
+            'is_synthetic': bool(r.is_synthetic),
+            'label': 'synthetic demo history' if r.is_synthetic else 'live snapshot',
             'created_at': r.created_at,
         }
         for r in rows
@@ -3804,6 +3956,44 @@ def list_notification_logs(session, limit=100):
             'payload': json.loads(r.payload_json),
             'status': r.status,
             'error': r.error,
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
+def save_risk_snapshot(session, snap):
+    now_str = str(dt.datetime.now())[:19]
+    row = RiskSnapshot(
+        snapshot_date=snap['snapshot_date'],
+        total_risk=float(snap['total_risk']),
+        exposed_risk=float(snap['exposed_risk']),
+        per_bu_json=json.dumps(snap['per_bu']),
+        per_service_json=json.dumps(snap['per_service']),
+        urgency_mix_json=json.dumps(snap['urgency_mix']),
+        attack_paths_count=int(snap.get('attack_paths_count', 0)),
+        is_synthetic=bool(snap.get('is_synthetic', False)),
+        created_at=now_str,
+    )
+    session.add(row)
+    session.commit()
+    return row.id
+
+
+def list_risk_snapshots(session, limit=60):
+    rows = session.scalars(select(RiskSnapshot).order_by(RiskSnapshot.snapshot_date.asc(), RiskSnapshot.id.asc()).limit(limit)).all()
+    return [
+        {
+            'id': r.id,
+            'snapshot_date': r.snapshot_date,
+            'total_risk': float(r.total_risk),
+            'exposed_risk': float(r.exposed_risk),
+            'per_bu': json.loads(r.per_bu_json),
+            'per_service': json.loads(r.per_service_json),
+            'urgency_mix': json.loads(r.urgency_mix_json),
+            'attack_paths_count': r.attack_paths_count,
+            'is_synthetic': bool(r.is_synthetic),
+            'label': 'synthetic demo history' if r.is_synthetic else 'live snapshot',
             'created_at': r.created_at,
         }
         for r in rows

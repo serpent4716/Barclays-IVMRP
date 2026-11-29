@@ -169,18 +169,18 @@ Outbound (ticketing and notifications)
 
 Operational metrics (analysts, managers, fix teams)
 
-- [ ] 8.1 Queue views: new findings awaiting triage, unowned, overdue by owner and SLA category, due in 48 hours, reopened, pending verification.
-- [ ] 8.2 Import and connector health: last run, failures, stale sources.
-- [ ] 8.3 Per-team workload, aging buckets, throughput (closed per week).
+- [x] 8.1 Queue views: new findings awaiting triage, unowned, overdue by owner and SLA category, due in 48 hours, reopened, pending verification.
+- [x] 8.2 Import and connector health: last run, failures, stale sources.
+- [x] 8.3 Per-team workload, aging buckets, throughput (closed per week).
 
 Executive metrics (outcomes, not counts)
 
-- [ ] 8.4 Risk snapshot table written after each pipeline or import run (date, total risk, per business unit, per business service, urgency mix, exposed risk).
-- [ ] 8.5 Risk trend over time, risk reduction % against baseline, MTTR by urgency, SLA compliance %, risk accepted through exceptions (count and residual risk), exceptions expiring.
-- [ ] 8.6 Business-service heatmap, top risky business services, internet-facing exposure, crown-jewel exposure, attack paths to crown jewels (count and trend).
-- [ ] 8.7 Top risky assets (grouped by asset, not by finding).
-- [ ] 8.8 Seed a few weeks of synthetic history for the demo and label it "synthetic demo history".
-- [ ] 8.9 Recommendation endpoint: rank open findings by risk reduction per estimated effort and by paths broken (Phase 5.5). Deterministic, independent of any LLM.
+- [x] 8.4 Risk snapshot table written after each pipeline or import run (date, total risk, per business unit, per business service, urgency mix, exposed risk).
+- [x] 8.5 Risk trend over time, risk reduction % against baseline, MTTR by urgency, SLA compliance %, risk accepted through exceptions (count and residual risk), exceptions expiring.
+- [x] 8.6 Business-service heatmap, top risky business services, internet-facing exposure, crown-jewel exposure, attack paths to crown jewels (count and trend).
+- [x] 8.7 Top risky assets (grouped by asset, not by finding).
+- [x] 8.8 Seed a few weeks of synthetic history for the demo and label it "synthetic demo history".
+- [x] 8.9 Recommendation endpoint: rank open findings by risk reduction per estimated effort and by paths broken (Phase 5.5). Deterministic, independent of any LLM.
 
 ## Phase 9: React frontend [core]
 
