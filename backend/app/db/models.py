@@ -163,6 +163,9 @@ class Finding(Base):
     finding_type: Mapped[str] = mapped_column(String(32), default='cve', nullable=False)
     secret_fingerprint: Mapped[str | None] = mapped_column(String(128))
     secret_metadata_json: Mapped[str | None] = mapped_column(Text)
+    assigned_user: Mapped[str | None] = mapped_column(String(128))
+    matched_rule_id: Mapped[str | None] = mapped_column(String(64))
+    unowned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[str] = mapped_column(String(32), nullable=False)
     updated_at: Mapped[str] = mapped_column(String(32), nullable=False)
 
@@ -184,6 +187,9 @@ class Task(Base):
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     due_date: Mapped[str] = mapped_column(String(32), nullable=False)
     closed_at: Mapped[str | None] = mapped_column(String(32))
+    sla_paused_at: Mapped[str | None] = mapped_column(String(32))
+    sla_paused_days: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    sla_category: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[str] = mapped_column(String(32), nullable=False)
     updated_at: Mapped[str] = mapped_column(String(32), nullable=False)
 
@@ -199,6 +205,14 @@ class RiskException(Base):
     days: Mapped[int] = mapped_column(Integer, nullable=False)
     expires_at: Mapped[str | None] = mapped_column(String(32))
     decided_by: Mapped[str | None] = mapped_column(String(128))
+    exception_type: Mapped[str] = mapped_column(String(32), default='temporary', nullable=False)
+    justification: Mapped[str | None] = mapped_column(Text)
+    compensating_controls: Mapped[str | None] = mapped_column(Text)
+    residual_risk: Mapped[str | None] = mapped_column(String(32))
+    required_approvers_json: Mapped[str | None] = mapped_column(Text)
+    approvals_json: Mapped[str | None] = mapped_column(Text)
+    reviewer_comment: Mapped[str | None] = mapped_column(Text)
+    reminder_stage: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[str] = mapped_column(String(32), nullable=False)
 
 
@@ -213,6 +227,10 @@ class AuditLog(Base):
     user: Mapped[str] = mapped_column(String(128), nullable=False)
     action: Mapped[str] = mapped_column(String(128), nullable=False)
     detail: Mapped[str] = mapped_column(Text, nullable=False)
+    object_type: Mapped[str | None] = mapped_column(String(64))
+    object_id: Mapped[str | None] = mapped_column(String(128))
+    prev_hash: Mapped[str | None] = mapped_column(String(64))
+    row_hash: Mapped[str | None] = mapped_column(String(64))
 
 
 class PipelineRun(Base):
@@ -314,3 +332,86 @@ class AttackPathSnapshot(Base):
     choke_points_json: Mapped[str] = mapped_column(Text, nullable=False)
     paths_json: Mapped[str] = mapped_column(Text, nullable=False)
     arbac_patterns_json: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class OwnershipRule(Base):
+    __tablename__ = 'ownership_rules'
+
+    rule_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    priority: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
+    asset_tag: Mapped[str | None] = mapped_column(String(128))
+    business_unit: Mapped[str | None] = mapped_column(String(128))
+    asset_type: Mapped[str | None] = mapped_column(String(128))
+    category: Mapped[str | None] = mapped_column(String(64))
+    environment: Mapped[str | None] = mapped_column(String(64))
+    team: Mapped[str] = mapped_column(String(128), nullable=False)
+    individual: Mapped[str | None] = mapped_column(String(128))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class ReassignmentHistory(Base):
+    __tablename__ = 'reassignment_history'
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    task_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    finding_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    old_team: Mapped[str | None] = mapped_column(String(128))
+    new_team: Mapped[str] = mapped_column(String(128), nullable=False)
+    old_owner: Mapped[str | None] = mapped_column(String(128))
+    new_owner: Mapped[str | None] = mapped_column(String(128))
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    actor: Mapped[str] = mapped_column(String(128), nullable=False)
+    ts: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class TaskNote(Base):
+    __tablename__ = 'task_notes'
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    task_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    finding_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    author: Mapped[str] = mapped_column(String(128), nullable=False)
+    old_status: Mapped[str | None] = mapped_column(String(32))
+    new_status: Mapped[str | None] = mapped_column(String(32))
+    note: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence_link: Mapped[str | None] = mapped_column(Text)
+    attachment_ref: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class SlaBreachEvent(Base):
+    __tablename__ = 'sla_breach_events'
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    task_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    finding_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    fix_team: Mapped[str] = mapped_column(String(128), nullable=False)
+    urgency: Mapped[str] = mapped_column(String(32), nullable=False)
+    escalation_level: Mapped[str] = mapped_column(String(64), nullable=False)
+    escalated_to: Mapped[str] = mapped_column(String(128), nullable=False)
+    days_overdue: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class SlaEscalationRule(Base):
+    __tablename__ = 'sla_escalation_rules'
+
+    level: Mapped[str] = mapped_column(String(64), primary_key=True)
+    delay_days: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    target_role: Mapped[str] = mapped_column(String(128), nullable=False)
+
+
+class FindingTimeline(Base):
+    __tablename__ = 'finding_timeline'
+    __table_args__ = (
+        Index('ix_finding_timeline_fid', 'finding_id'),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    finding_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    actor: Mapped[str] = mapped_column(String(128), nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text)
+    diff_json: Mapped[str | None] = mapped_column(Text)
+    ts: Mapped[str] = mapped_column(String(32), nullable=False)

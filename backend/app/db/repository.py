@@ -1,5 +1,6 @@
 """Database CRUD repository functions backed by SQLAlchemy + PostgreSQL."""
 import datetime as dt
+import hashlib
 import json
 from sqlalchemy import cast, func, Integer, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -7,9 +8,11 @@ from werkzeug.security import generate_password_hash
 from ..ai.redaction import redact_secrets
 from .models import (
     AiPrompt, ArbacRule, Asset, AssetRelationship, AttackPathSnapshot, AuditLog,
-    CategoryGuidance, Finding, ImportErrorRow, ImportJob, IntelEpss, IntelKev,
-    IntelNvd, IntelWeight, LoginAttempt, PipelineRun, RevokedToken, RiskException,
-    SourceConfig, SourceRecord, Task, TeamDescription, TeamRouting, TeamUrgency, User
+    CategoryGuidance, Finding, FindingTimeline, ImportErrorRow, ImportJob,
+    IntelEpss, IntelKev, IntelNvd, IntelWeight, LoginAttempt, OwnershipRule,
+    PipelineRun, ReassignmentHistory, RevokedToken, RiskException,
+    SlaBreachEvent, SlaEscalationRule, SourceConfig, SourceRecord, Task,
+    TaskNote, TeamDescription, TeamRouting, TeamUrgency, User
 )
 
 
@@ -201,6 +204,9 @@ def get_findings(session):
             'finding_type': getattr(r, 'finding_type', None) or 'vulnerability',
             'secret_fingerprint': getattr(r, 'secret_fingerprint', None),
             'secret_metadata': json.loads(r.secret_metadata_json) if getattr(r, 'secret_metadata_json', None) else None,
+            'assigned_user': getattr(r, 'assigned_user', None),
+            'matched_rule_id': getattr(r, 'matched_rule_id', None),
+            'unowned': bool(getattr(r, 'unowned', False)),
             'created_at': r.created_at,
             'updated_at': r.updated_at,
         }
@@ -222,6 +228,9 @@ def get_tasks(session):
             'status': r.status,
             'due_date': r.due_date,
             'closed_at': r.closed_at,
+            'sla_paused_at': getattr(r, 'sla_paused_at', None),
+            'sla_paused_days': int(getattr(r, 'sla_paused_days', 0) or 0),
+            'sla_category': getattr(r, 'sla_category', None),
             'created_at': r.created_at,
             'updated_at': r.updated_at,
         }
@@ -240,21 +249,327 @@ def get_exceptions(session):
             'days': r.days,
             'expires_at': r.expires_at,
             'decided_by': r.decided_by,
+            'exception_type': getattr(r, 'exception_type', 'temporary') or 'temporary',
+            'justification': getattr(r, 'justification', None),
+            'compensating_controls': getattr(r, 'compensating_controls', None),
+            'residual_risk': getattr(r, 'residual_risk', None),
+            'required_approvers': json.loads(r.required_approvers_json) if getattr(r, 'required_approvers_json', None) else [],
+            'approvals': json.loads(r.approvals_json) if getattr(r, 'approvals_json', None) else [],
+            'reviewer_comment': getattr(r, 'reviewer_comment', None),
+            'reminder_stage': int(getattr(r, 'reminder_stage', 0) or 0),
             'created_at': r.created_at,
         }
     return res
 
 
-def get_audit_log(session):
-    rows = session.scalars(select(AuditLog).order_by(AuditLog.id.desc())).all()
-    return [dict(ts=r.ts, user=r.user, action=r.action, detail=r.detail) for r in rows]
+def get_audit_log(session, actor=None, action=None, object_id=None, start_date=None, end_date=None):
+    stmt = select(AuditLog).order_by(AuditLog.id.desc())
+    if actor:
+        stmt = stmt.where(AuditLog.user == actor)
+    if action:
+        stmt = stmt.where(AuditLog.action == action)
+    if object_id:
+        stmt = stmt.where(AuditLog.object_id == object_id)
+    if start_date:
+        stmt = stmt.where(AuditLog.ts >= start_date)
+    if end_date:
+        stmt = stmt.where(AuditLog.ts <= end_date + ' 23:59:59')
+    rows = session.scalars(stmt).all()
+    return [
+        dict(
+            id=r.id, ts=r.ts, user=r.user, action=r.action, detail=r.detail,
+            object_type=r.object_type, object_id=r.object_id,
+            prev_hash=r.prev_hash, row_hash=r.row_hash,
+        )
+        for r in rows
+    ]
 
 
-def log_audit(session, user, action, detail):
+def get_ownership_rules(session):
+    rows = session.scalars(select(OwnershipRule).order_by(OwnershipRule.priority.asc(), OwnershipRule.rule_id.asc())).all()
+    return [
+        {
+            'rule_id': r.rule_id,
+            'priority': r.priority,
+            'asset_tag': r.asset_tag,
+            'business_unit': r.business_unit,
+            'asset_type': r.asset_type,
+            'category': r.category,
+            'environment': r.environment,
+            'team': r.team,
+            'individual': r.individual,
+            'enabled': bool(r.enabled),
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
+def upsert_ownership_rule(session, rule):
+    now_str = str(dt.datetime.now())[:19]
+    stmt = pg_insert(OwnershipRule).values(
+        rule_id=rule['rule_id'],
+        priority=int(rule.get('priority', 100)),
+        asset_tag=rule.get('asset_tag'),
+        business_unit=rule.get('business_unit'),
+        asset_type=rule.get('asset_type'),
+        category=rule.get('category'),
+        environment=rule.get('environment'),
+        team=rule['team'],
+        individual=rule.get('individual'),
+        enabled=bool(rule.get('enabled', True)),
+        created_at=rule.get('created_at') or now_str,
+    ).on_conflict_do_update(
+        index_elements=['rule_id'],
+        set_=dict(
+            priority=int(rule.get('priority', 100)),
+            asset_tag=rule.get('asset_tag'),
+            business_unit=rule.get('business_unit'),
+            asset_type=rule.get('asset_type'),
+            category=rule.get('category'),
+            environment=rule.get('environment'),
+            team=rule['team'],
+            individual=rule.get('individual'),
+            enabled=bool(rule.get('enabled', True)),
+        ),
+    )
+    session.execute(stmt)
+    session.commit()
+
+
+def delete_ownership_rule(session, rule_id):
+    row = session.get(OwnershipRule, rule_id)
+    if not row:
+        return False
+    session.delete(row)
+    session.commit()
+    return True
+
+
+def get_reassignment_history(session, task_id=None):
+    stmt = select(ReassignmentHistory).order_by(ReassignmentHistory.id.desc())
+    if task_id:
+        stmt = stmt.where(ReassignmentHistory.task_id == task_id)
+    rows = session.scalars(stmt).all()
+    return [
+        {
+            'id': r.id,
+            'task_id': r.task_id,
+            'finding_id': r.finding_id,
+            'old_team': r.old_team,
+            'new_team': r.new_team,
+            'old_owner': r.old_owner,
+            'new_owner': r.new_owner,
+            'reason': r.reason,
+            'actor': r.actor,
+            'ts': r.ts,
+        }
+        for r in rows
+    ]
+
+
+def add_task_note(session, task_id, finding_id, author, note, old_status=None, new_status=None, evidence_link=None, attachment_ref=None):
+    now_str = str(dt.datetime.now())[:19]
+    row = TaskNote(
+        task_id=task_id,
+        finding_id=finding_id,
+        author=author or 'system',
+        old_status=old_status,
+        new_status=new_status,
+        note=note,
+        evidence_link=evidence_link,
+        attachment_ref=attachment_ref,
+        created_at=now_str,
+    )
+    session.add(row)
+    session.commit()
+    return {
+        'id': row.id,
+        'task_id': row.task_id,
+        'finding_id': row.finding_id,
+        'author': row.author,
+        'old_status': row.old_status,
+        'new_status': row.new_status,
+        'note': row.note,
+        'evidence_link': row.evidence_link,
+        'attachment_ref': row.attachment_ref,
+        'created_at': row.created_at,
+    }
+
+
+def get_task_notes(session, task_id):
+    rows = session.scalars(select(TaskNote).where(TaskNote.task_id == task_id).order_by(TaskNote.id.asc())).all()
+    return [
+        {
+            'id': r.id,
+            'task_id': r.task_id,
+            'finding_id': r.finding_id,
+            'author': r.author,
+            'old_status': r.old_status,
+            'new_status': r.new_status,
+            'note': r.note,
+            'evidence_link': r.evidence_link,
+            'attachment_ref': r.attachment_ref,
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
+def pause_sla_for_finding(session, finding_id, paused_at):
+    t = session.scalar(select(Task).where(Task.finding_id == finding_id))
+    if t and not t.sla_paused_at:
+        t.sla_paused_at = paused_at
+        t.updated_at = str(dt.datetime.now())[:19]
+        session.commit()
+
+
+def resume_paused_sla_task(session, task_id, paused_days, resumed_at):
+    t = session.get(Task, task_id)
+    if t and t.sla_paused_at:
+        new_due = dt.date.fromisoformat(t.due_date) + dt.timedelta(days=max(0, int(paused_days)))
+        t.due_date = str(new_due)
+        t.sla_paused_days = int(t.sla_paused_days or 0) + max(0, int(paused_days))
+        t.sla_paused_at = None
+        t.updated_at = str(dt.datetime.now())[:19]
+        session.commit()
+
+
+def get_sla_escalation_rules(session):
+    rows = session.scalars(select(SlaEscalationRule).order_by(SlaEscalationRule.delay_days.asc())).all()
+    if not rows:
+        return [
+            {'level': 'due_date_passed', 'delay_days': 0, 'target_role': 'team-lead'},
+            {'level': 'vulnerability_manager', 'delay_days': 3, 'target_role': 'vulnerability-manager'},
+            {'level': 'ciso', 'delay_days': 7, 'target_role': 'ciso'},
+        ]
+    return [{'level': r.level, 'delay_days': r.delay_days, 'target_role': r.target_role} for r in rows]
+
+
+def upsert_sla_escalation_rule(session, level, delay_days, target_role):
+    stmt = pg_insert(SlaEscalationRule).values(
+        level=level, delay_days=int(delay_days), target_role=target_role
+    ).on_conflict_do_update(
+        index_elements=['level'],
+        set_=dict(delay_days=int(delay_days), target_role=target_role),
+    )
+    session.execute(stmt)
+    session.commit()
+
+
+def record_sla_breach_event(session, task_id, finding_id, fix_team, urgency, escalation_level, escalated_to, days_overdue):
+    now_str = str(dt.datetime.now())[:19]
+    session.add(SlaBreachEvent(
+        task_id=task_id,
+        finding_id=finding_id,
+        fix_team=fix_team,
+        urgency=urgency,
+        escalation_level=escalation_level,
+        escalated_to=escalated_to,
+        days_overdue=int(days_overdue),
+        created_at=now_str,
+    ))
+    session.commit()
+
+
+def get_sla_breach_events(session, limit=100):
+    rows = session.scalars(select(SlaBreachEvent).order_by(SlaBreachEvent.id.desc()).limit(limit)).all()
+    return [
+        {
+            'id': r.id,
+            'task_id': r.task_id,
+            'finding_id': r.finding_id,
+            'fix_team': r.fix_team,
+            'urgency': r.urgency,
+            'escalation_level': r.escalation_level,
+            'escalated_to': r.escalated_to,
+            'days_overdue': r.days_overdue,
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
+def update_exception_reminder_stage(session, exception_id, stage):
+    exc = session.get(RiskException, exception_id)
+    if exc:
+        exc.reminder_stage = int(stage)
+        session.commit()
+
+
+def update_exception_approvals(session, exception_id, approvals, reviewer_comment=None):
+    exc = session.get(RiskException, exception_id)
+    if exc:
+        exc.approvals_json = json.dumps(approvals)
+        if reviewer_comment is not None:
+            exc.reviewer_comment = reviewer_comment
+        session.commit()
+
+
+def record_finding_timeline(session, finding_id, event_type, actor, reason=None, diff=None):
+    now_str = str(dt.datetime.now())[:19]
+    session.add(FindingTimeline(
+        finding_id=finding_id,
+        event_type=event_type,
+        actor=actor or 'system',
+        reason=reason,
+        diff_json=json.dumps(diff) if diff is not None else None,
+        ts=now_str,
+    ))
+    session.commit()
+
+
+def get_finding_timeline(session, finding_id):
+    rows = session.scalars(
+        select(FindingTimeline).where(FindingTimeline.finding_id == finding_id).order_by(FindingTimeline.id.asc())
+    ).all()
+    return [
+        {
+            'id': r.id,
+            'finding_id': r.finding_id,
+            'event_type': r.event_type,
+            'actor': r.actor,
+            'reason': r.reason,
+            'diff': json.loads(r.diff_json) if r.diff_json else None,
+            'ts': r.ts,
+        }
+        for r in rows
+    ]
+
+
+def _compute_audit_hash(prev_hash, ts, user, action, detail, object_type, object_id):
+    raw = f"{prev_hash or 'GENESIS'}|{ts}|{user}|{action}|{detail}|{object_type or ''}|{object_id or ''}"
+    return hashlib.sha256(raw.encode('utf-8')).hexdigest()
+
+
+def log_audit(session, user, action, detail, object_type=None, object_id=None):
     now_str = str(dt.datetime.now())[:19]
     safe_detail = redact_secrets(str(detail)) if detail is not None else ''
-    session.add(AuditLog(ts=now_str, user=user or 'system', action=action, detail=safe_detail))
+    actor = user or 'system'
+    last = session.scalar(select(AuditLog).order_by(AuditLog.id.desc()).limit(1))
+    prev_hash = last.row_hash if (last and last.row_hash) else 'GENESIS'
+    row_hash = _compute_audit_hash(prev_hash, now_str, actor, action, safe_detail, object_type, object_id)
+    session.add(AuditLog(
+        ts=now_str, user=actor, action=action, detail=safe_detail,
+        object_type=object_type, object_id=object_id,
+        prev_hash=prev_hash, row_hash=row_hash,
+    ))
     session.commit()
+
+
+def verify_audit_chain(session):
+    rows = session.scalars(select(AuditLog).order_by(AuditLog.id.asc())).all()
+    expected_prev = 'GENESIS'
+    checked = 0
+    for r in rows:
+        if r.row_hash is None:
+            continue
+        checked += 1
+        expected_hash = _compute_audit_hash(expected_prev, r.ts, r.user, r.action, r.detail, r.object_type, r.object_id)
+        if r.prev_hash != expected_prev or r.row_hash != expected_hash:
+            return {'valid': False, 'checked': checked, 'broken_id': r.id}
+        expected_prev = r.row_hash
+    return {'valid': True, 'checked': checked, 'broken_id': None}
 
 
 def log_pipeline_run(session, sources_count, raw_records, canonical_findings, duplicates_merged, errors_json):
@@ -306,6 +621,9 @@ def upsert_canonical_finding_and_task(session, f, t_default):
         finding_type=f.get('finding_type') or 'vulnerability',
         secret_fingerprint=f.get('secret_fingerprint'),
         secret_metadata_json=json.dumps(f['secret_metadata']) if f.get('secret_metadata') else None,
+        assigned_user=f.get('assigned_user'),
+        matched_rule_id=f.get('matched_rule_id'),
+        unowned=bool(f.get('unowned', False)),
         created_at=now_str,
         updated_at=now_str,
     ).on_conflict_do_update(
@@ -329,10 +647,34 @@ def upsert_canonical_finding_and_task(session, f, t_default):
     )
     session.execute(stmt)
 
+    # Record chronological timeline diffs for score / urgency / initial import
+    if not existing_finding:
+        record_finding_timeline(
+            session, f['finding_id'], 'import', 'pipeline',
+            f"Ingested from {', '.join(f['sources'])}; {f.get('fix_reason', '')}",
+            {'risk_score': f['risk_score'], 'urgency': f['urgency'], 'fix_team': f['fix_team']},
+        )
+    else:
+        if existing_finding.risk_score != f['risk_score'] or existing_finding.urgency != f['urgency']:
+            old_fx = {x['factor']: x['points'] for x in json.loads(existing_finding.risk_factors_json or '[]')}
+            new_fx = {x['factor']: x['points'] for x in (f.get('risk_factors') or [])}
+            factor_diff = {
+                k: {'old': old_fx.get(k, 0), 'new': new_fx.get(k, 0)}
+                for k in sorted(set(old_fx) | set(new_fx))
+                if old_fx.get(k, 0) != new_fx.get(k, 0)
+            }
+            record_finding_timeline(
+                session, f['finding_id'], 'score_change', 'pipeline',
+                f"Score {existing_finding.risk_score}->{f['risk_score']}, Urgency {existing_finding.urgency}->{f['urgency']}",
+                {'old_score': existing_finding.risk_score, 'new_score': f['risk_score'], 'factor_diff': factor_diff},
+            )
+
     existing_task = session.scalar(select(Task).where(Task.finding_id == f['finding_id']))
     if existing_task:
         existing_task.title = f['title']
         existing_task.urgency = f['urgency']
+        if t_default.get('sla_category'):
+            existing_task.sla_category = t_default['sla_category']
         existing_task.updated_at = now_str
     else:
         session.add(Task(
@@ -347,6 +689,7 @@ def upsert_canonical_finding_and_task(session, f, t_default):
             status=t_default['status'],
             due_date=t_default['due_date'],
             closed_at=t_default['closed_at'],
+            sla_category=t_default.get('sla_category'),
             created_at=now_str,
             updated_at=now_str,
         ))
@@ -368,16 +711,39 @@ def update_task_status(session, task_id, status, closed_at):
     session.commit()
 
 
-def reassign_task(session, task_id, new_team):
+def reassign_task(session, task_id, new_team, reason='', actor='system', new_owner=None):
     now_str = str(dt.datetime.now())[:19]
     t = session.get(Task, task_id)
     if t:
-        t.fix_team = new_team
-        t.updated_at = now_str
+        old_team = t.fix_team
         f = session.get(Finding, t.finding_id)
+        old_owner = f.assigned_user if f else None
+        t.fix_team = new_team
+        if new_owner is not None:
+            t.business_owner = new_owner
+        t.updated_at = now_str
         if f:
             f.fix_team = new_team
+            if new_owner is not None:
+                f.assigned_user = new_owner
+            f.unowned = False
             f.updated_at = now_str
+        session.add(ReassignmentHistory(
+            task_id=task_id,
+            finding_id=t.finding_id,
+            old_team=old_team,
+            new_team=new_team,
+            old_owner=old_owner,
+            new_owner=new_owner,
+            reason=reason or 'Team reassignment',
+            actor=actor or 'system',
+            ts=now_str,
+        ))
+        record_finding_timeline(
+            session, t.finding_id, 'owner_change', actor or 'system',
+            reason or f'Reassigned {old_team} -> {new_team}',
+            {'old_team': old_team, 'new_team': new_team, 'old_owner': old_owner, 'new_owner': new_owner},
+        )
     session.commit()
 
 
@@ -391,21 +757,45 @@ def insert_exception(session, e):
         days=e['days'],
         expires_at=e['expires_at'],
         decided_by=e['decided_by'],
+        exception_type=e.get('exception_type') or 'temporary',
+        justification=e.get('justification'),
+        compensating_controls=e.get('compensating_controls'),
+        residual_risk=e.get('residual_risk'),
+        required_approvers_json=json.dumps(e.get('required_approvers') or []),
+        approvals_json=json.dumps(e.get('approvals') or []),
+        reviewer_comment=e.get('reviewer_comment'),
+        reminder_stage=int(e.get('reminder_stage') or 0),
         created_at=e['created_at'],
     ))
+    record_finding_timeline(
+        session, e['finding_id'], 'exception', e.get('requested_by') or 'system',
+        f"Requested {e.get('exception_type', 'temporary')} exception {e['exception_id']} for {e['days']} days",
+        {'exception_id': e['exception_id'], 'days': e['days']},
+    )
     session.commit()
 
 
-def decide_exception(session, exception_id, decision, decided_by, expires_at=None):
+def decide_exception(session, exception_id, decision, decided_by, expires_at=None, reviewer_comment=None, approvals=None):
+    now_str = str(dt.datetime.now())[:19]
     exc = session.get(RiskException, exception_id)
     if exc:
         exc.status = decision
         exc.decided_by = decided_by
         exc.expires_at = expires_at
+        if reviewer_comment is not None:
+            exc.reviewer_comment = reviewer_comment
+        if approvals is not None:
+            exc.approvals_json = json.dumps(approvals)
         if decision == 'APPROVED':
             f = session.get(Finding, exc.finding_id)
             if f:
                 f.status = 'EXCEPTION_APPROVED'
+            pause_sla_for_finding(session, exc.finding_id, str(dt.date.today()))
+        record_finding_timeline(
+            session, exc.finding_id, 'exception', decided_by or 'system',
+            f"Exception {exception_id} {decision}: {reviewer_comment or ''}".strip(),
+            {'exception_id': exception_id, 'decision': decision, 'expires_at': expires_at},
+        )
     session.commit()
 
 
@@ -759,6 +1149,258 @@ def get_import_errors(session, job_id):
     ]
 
 
+def get_ownership_rules(session):
+    rows = session.scalars(select(OwnershipRule).order_by(OwnershipRule.priority.asc(), OwnershipRule.rule_id.asc())).all()
+    return [
+        {
+            'rule_id': r.rule_id,
+            'priority': r.priority,
+            'asset_tag': r.asset_tag,
+            'business_unit': r.business_unit,
+            'asset_type': r.asset_type,
+            'category': r.category,
+            'environment': r.environment,
+            'team': r.team,
+            'individual': r.individual,
+            'enabled': bool(r.enabled),
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
+def upsert_ownership_rule(session, rule):
+    now_str = str(dt.datetime.now())[:19]
+    stmt = pg_insert(OwnershipRule).values(
+        rule_id=rule['rule_id'],
+        priority=int(rule.get('priority', 100)),
+        asset_tag=rule.get('asset_tag'),
+        business_unit=rule.get('business_unit'),
+        asset_type=rule.get('asset_type'),
+        category=rule.get('category'),
+        environment=rule.get('environment'),
+        team=rule['team'],
+        individual=rule.get('individual'),
+        enabled=bool(rule.get('enabled', True)),
+        created_at=rule.get('created_at') or now_str,
+    ).on_conflict_do_update(
+        index_elements=['rule_id'],
+        set_=dict(
+            priority=int(rule.get('priority', 100)),
+            asset_tag=rule.get('asset_tag'),
+            business_unit=rule.get('business_unit'),
+            asset_type=rule.get('asset_type'),
+            category=rule.get('category'),
+            environment=rule.get('environment'),
+            team=rule['team'],
+            individual=rule.get('individual'),
+            enabled=bool(rule.get('enabled', True)),
+        ),
+    )
+    session.execute(stmt)
+    session.commit()
+
+
+def delete_ownership_rule(session, rule_id):
+    row = session.get(OwnershipRule, rule_id)
+    if not row:
+        return False
+    session.delete(row)
+    session.commit()
+    return True
+
+
+def get_reassignment_history(session, task_id=None):
+    stmt = select(ReassignmentHistory).order_by(ReassignmentHistory.id.desc())
+    if task_id:
+        stmt = stmt.where(ReassignmentHistory.task_id == task_id)
+    rows = session.scalars(stmt).all()
+    return [
+        {
+            'id': r.id,
+            'task_id': r.task_id,
+            'finding_id': r.finding_id,
+            'old_team': r.old_team,
+            'new_team': r.new_team,
+            'old_owner': r.old_owner,
+            'new_owner': r.new_owner,
+            'reason': r.reason,
+            'actor': r.actor,
+            'ts': r.ts,
+        }
+        for r in rows
+    ]
+
+
+def add_task_note(session, task_id, finding_id, author, note, old_status=None, new_status=None, evidence_link=None, attachment_ref=None):
+    now_str = str(dt.datetime.now())[:19]
+    row = TaskNote(
+        task_id=task_id,
+        finding_id=finding_id,
+        author=author or 'system',
+        old_status=old_status,
+        new_status=new_status,
+        note=note,
+        evidence_link=evidence_link,
+        attachment_ref=attachment_ref,
+        created_at=now_str,
+    )
+    session.add(row)
+    session.commit()
+    return {
+        'id': row.id,
+        'task_id': row.task_id,
+        'finding_id': row.finding_id,
+        'author': row.author,
+        'old_status': row.old_status,
+        'new_status': row.new_status,
+        'note': row.note,
+        'evidence_link': row.evidence_link,
+        'attachment_ref': row.attachment_ref,
+        'created_at': row.created_at,
+    }
+
+
+def get_task_notes(session, task_id):
+    rows = session.scalars(select(TaskNote).where(TaskNote.task_id == task_id).order_by(TaskNote.id.asc())).all()
+    return [
+        {
+            'id': r.id,
+            'task_id': r.task_id,
+            'finding_id': r.finding_id,
+            'author': r.author,
+            'old_status': r.old_status,
+            'new_status': r.new_status,
+            'note': r.note,
+            'evidence_link': r.evidence_link,
+            'attachment_ref': r.attachment_ref,
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
+def pause_sla_for_finding(session, finding_id, paused_at):
+    t = session.scalar(select(Task).where(Task.finding_id == finding_id))
+    if t and not t.sla_paused_at:
+        t.sla_paused_at = paused_at
+        t.updated_at = str(dt.datetime.now())[:19]
+        session.commit()
+
+
+def resume_paused_sla_task(session, task_id, paused_days, resumed_at):
+    t = session.get(Task, task_id)
+    if t and t.sla_paused_at:
+        new_due = dt.date.fromisoformat(t.due_date) + dt.timedelta(days=max(0, int(paused_days)))
+        t.due_date = str(new_due)
+        t.sla_paused_days = int(t.sla_paused_days or 0) + max(0, int(paused_days))
+        t.sla_paused_at = None
+        t.updated_at = str(dt.datetime.now())[:19]
+        session.commit()
+
+
+def get_sla_escalation_rules(session):
+    rows = session.scalars(select(SlaEscalationRule).order_by(SlaEscalationRule.delay_days.asc())).all()
+    if not rows:
+        return [
+            {'level': 'due_date_passed', 'delay_days': 0, 'target_role': 'team-lead'},
+            {'level': 'vulnerability_manager', 'delay_days': 3, 'target_role': 'vulnerability-manager'},
+            {'level': 'ciso', 'delay_days': 7, 'target_role': 'ciso'},
+        ]
+    return [{'level': r.level, 'delay_days': r.delay_days, 'target_role': r.target_role} for r in rows]
+
+
+def upsert_sla_escalation_rule(session, level, delay_days, target_role):
+    stmt = pg_insert(SlaEscalationRule).values(
+        level=level, delay_days=int(delay_days), target_role=target_role
+    ).on_conflict_do_update(
+        index_elements=['level'],
+        set_=dict(delay_days=int(delay_days), target_role=target_role),
+    )
+    session.execute(stmt)
+    session.commit()
+
+
+def record_sla_breach_event(session, task_id, finding_id, fix_team, urgency, escalation_level, escalated_to, days_overdue):
+    now_str = str(dt.datetime.now())[:19]
+    session.add(SlaBreachEvent(
+        task_id=task_id,
+        finding_id=finding_id,
+        fix_team=fix_team,
+        urgency=urgency,
+        escalation_level=escalation_level,
+        escalated_to=escalated_to,
+        days_overdue=int(days_overdue),
+        created_at=now_str,
+    ))
+    session.commit()
+
+
+def get_sla_breach_events(session, limit=100):
+    rows = session.scalars(select(SlaBreachEvent).order_by(SlaBreachEvent.id.desc()).limit(limit)).all()
+    return [
+        {
+            'id': r.id,
+            'task_id': r.task_id,
+            'finding_id': r.finding_id,
+            'fix_team': r.fix_team,
+            'urgency': r.urgency,
+            'escalation_level': r.escalation_level,
+            'escalated_to': r.escalated_to,
+            'days_overdue': r.days_overdue,
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
+def update_exception_reminder_stage(session, exception_id, stage):
+    exc = session.get(RiskException, exception_id)
+    if exc:
+        exc.reminder_stage = int(stage)
+        session.commit()
+
+
+def update_exception_approvals(session, exception_id, approvals, reviewer_comment=None):
+    exc = session.get(RiskException, exception_id)
+    if exc:
+        exc.approvals_json = json.dumps(approvals)
+        if reviewer_comment is not None:
+            exc.reviewer_comment = reviewer_comment
+        session.commit()
+
+
+def record_finding_timeline(session, finding_id, event_type, actor, reason=None, diff=None):
+    now_str = str(dt.datetime.now())[:19]
+    session.add(FindingTimeline(
+        finding_id=finding_id,
+        event_type=event_type,
+        actor=actor or 'system',
+        reason=reason,
+        diff_json=json.dumps(diff) if diff is not None else None,
+        ts=now_str,
+    ))
+    session.commit()
+
+
+def get_finding_timeline(session, finding_id):
+    rows = session.scalars(
+        select(FindingTimeline).where(FindingTimeline.finding_id == finding_id).order_by(FindingTimeline.id.asc())
+    ).all()
+    return [
+        {
+            'id': r.id,
+            'finding_id': r.finding_id,
+            'event_type': r.event_type,
+            'actor': r.actor,
+            'reason': r.reason,
+            'diff': json.loads(r.diff_json) if r.diff_json else None,
+            'ts': r.ts,
+        }
+        for r in rows
+    ]
+
+
 def mark_import_error_resolved(session, error_id):
     row = session.get(ImportErrorRow, error_id)
     if row:
@@ -823,6 +1465,258 @@ def get_relationships(session):
     ]
 
 
+def get_ownership_rules(session):
+    rows = session.scalars(select(OwnershipRule).order_by(OwnershipRule.priority.asc(), OwnershipRule.rule_id.asc())).all()
+    return [
+        {
+            'rule_id': r.rule_id,
+            'priority': r.priority,
+            'asset_tag': r.asset_tag,
+            'business_unit': r.business_unit,
+            'asset_type': r.asset_type,
+            'category': r.category,
+            'environment': r.environment,
+            'team': r.team,
+            'individual': r.individual,
+            'enabled': bool(r.enabled),
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
+def upsert_ownership_rule(session, rule):
+    now_str = str(dt.datetime.now())[:19]
+    stmt = pg_insert(OwnershipRule).values(
+        rule_id=rule['rule_id'],
+        priority=int(rule.get('priority', 100)),
+        asset_tag=rule.get('asset_tag'),
+        business_unit=rule.get('business_unit'),
+        asset_type=rule.get('asset_type'),
+        category=rule.get('category'),
+        environment=rule.get('environment'),
+        team=rule['team'],
+        individual=rule.get('individual'),
+        enabled=bool(rule.get('enabled', True)),
+        created_at=rule.get('created_at') or now_str,
+    ).on_conflict_do_update(
+        index_elements=['rule_id'],
+        set_=dict(
+            priority=int(rule.get('priority', 100)),
+            asset_tag=rule.get('asset_tag'),
+            business_unit=rule.get('business_unit'),
+            asset_type=rule.get('asset_type'),
+            category=rule.get('category'),
+            environment=rule.get('environment'),
+            team=rule['team'],
+            individual=rule.get('individual'),
+            enabled=bool(rule.get('enabled', True)),
+        ),
+    )
+    session.execute(stmt)
+    session.commit()
+
+
+def delete_ownership_rule(session, rule_id):
+    row = session.get(OwnershipRule, rule_id)
+    if not row:
+        return False
+    session.delete(row)
+    session.commit()
+    return True
+
+
+def get_reassignment_history(session, task_id=None):
+    stmt = select(ReassignmentHistory).order_by(ReassignmentHistory.id.desc())
+    if task_id:
+        stmt = stmt.where(ReassignmentHistory.task_id == task_id)
+    rows = session.scalars(stmt).all()
+    return [
+        {
+            'id': r.id,
+            'task_id': r.task_id,
+            'finding_id': r.finding_id,
+            'old_team': r.old_team,
+            'new_team': r.new_team,
+            'old_owner': r.old_owner,
+            'new_owner': r.new_owner,
+            'reason': r.reason,
+            'actor': r.actor,
+            'ts': r.ts,
+        }
+        for r in rows
+    ]
+
+
+def add_task_note(session, task_id, finding_id, author, note, old_status=None, new_status=None, evidence_link=None, attachment_ref=None):
+    now_str = str(dt.datetime.now())[:19]
+    row = TaskNote(
+        task_id=task_id,
+        finding_id=finding_id,
+        author=author or 'system',
+        old_status=old_status,
+        new_status=new_status,
+        note=note,
+        evidence_link=evidence_link,
+        attachment_ref=attachment_ref,
+        created_at=now_str,
+    )
+    session.add(row)
+    session.commit()
+    return {
+        'id': row.id,
+        'task_id': row.task_id,
+        'finding_id': row.finding_id,
+        'author': row.author,
+        'old_status': row.old_status,
+        'new_status': row.new_status,
+        'note': row.note,
+        'evidence_link': row.evidence_link,
+        'attachment_ref': row.attachment_ref,
+        'created_at': row.created_at,
+    }
+
+
+def get_task_notes(session, task_id):
+    rows = session.scalars(select(TaskNote).where(TaskNote.task_id == task_id).order_by(TaskNote.id.asc())).all()
+    return [
+        {
+            'id': r.id,
+            'task_id': r.task_id,
+            'finding_id': r.finding_id,
+            'author': r.author,
+            'old_status': r.old_status,
+            'new_status': r.new_status,
+            'note': r.note,
+            'evidence_link': r.evidence_link,
+            'attachment_ref': r.attachment_ref,
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
+def pause_sla_for_finding(session, finding_id, paused_at):
+    t = session.scalar(select(Task).where(Task.finding_id == finding_id))
+    if t and not t.sla_paused_at:
+        t.sla_paused_at = paused_at
+        t.updated_at = str(dt.datetime.now())[:19]
+        session.commit()
+
+
+def resume_paused_sla_task(session, task_id, paused_days, resumed_at):
+    t = session.get(Task, task_id)
+    if t and t.sla_paused_at:
+        new_due = dt.date.fromisoformat(t.due_date) + dt.timedelta(days=max(0, int(paused_days)))
+        t.due_date = str(new_due)
+        t.sla_paused_days = int(t.sla_paused_days or 0) + max(0, int(paused_days))
+        t.sla_paused_at = None
+        t.updated_at = str(dt.datetime.now())[:19]
+        session.commit()
+
+
+def get_sla_escalation_rules(session):
+    rows = session.scalars(select(SlaEscalationRule).order_by(SlaEscalationRule.delay_days.asc())).all()
+    if not rows:
+        return [
+            {'level': 'due_date_passed', 'delay_days': 0, 'target_role': 'team-lead'},
+            {'level': 'vulnerability_manager', 'delay_days': 3, 'target_role': 'vulnerability-manager'},
+            {'level': 'ciso', 'delay_days': 7, 'target_role': 'ciso'},
+        ]
+    return [{'level': r.level, 'delay_days': r.delay_days, 'target_role': r.target_role} for r in rows]
+
+
+def upsert_sla_escalation_rule(session, level, delay_days, target_role):
+    stmt = pg_insert(SlaEscalationRule).values(
+        level=level, delay_days=int(delay_days), target_role=target_role
+    ).on_conflict_do_update(
+        index_elements=['level'],
+        set_=dict(delay_days=int(delay_days), target_role=target_role),
+    )
+    session.execute(stmt)
+    session.commit()
+
+
+def record_sla_breach_event(session, task_id, finding_id, fix_team, urgency, escalation_level, escalated_to, days_overdue):
+    now_str = str(dt.datetime.now())[:19]
+    session.add(SlaBreachEvent(
+        task_id=task_id,
+        finding_id=finding_id,
+        fix_team=fix_team,
+        urgency=urgency,
+        escalation_level=escalation_level,
+        escalated_to=escalated_to,
+        days_overdue=int(days_overdue),
+        created_at=now_str,
+    ))
+    session.commit()
+
+
+def get_sla_breach_events(session, limit=100):
+    rows = session.scalars(select(SlaBreachEvent).order_by(SlaBreachEvent.id.desc()).limit(limit)).all()
+    return [
+        {
+            'id': r.id,
+            'task_id': r.task_id,
+            'finding_id': r.finding_id,
+            'fix_team': r.fix_team,
+            'urgency': r.urgency,
+            'escalation_level': r.escalation_level,
+            'escalated_to': r.escalated_to,
+            'days_overdue': r.days_overdue,
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
+def update_exception_reminder_stage(session, exception_id, stage):
+    exc = session.get(RiskException, exception_id)
+    if exc:
+        exc.reminder_stage = int(stage)
+        session.commit()
+
+
+def update_exception_approvals(session, exception_id, approvals, reviewer_comment=None):
+    exc = session.get(RiskException, exception_id)
+    if exc:
+        exc.approvals_json = json.dumps(approvals)
+        if reviewer_comment is not None:
+            exc.reviewer_comment = reviewer_comment
+        session.commit()
+
+
+def record_finding_timeline(session, finding_id, event_type, actor, reason=None, diff=None):
+    now_str = str(dt.datetime.now())[:19]
+    session.add(FindingTimeline(
+        finding_id=finding_id,
+        event_type=event_type,
+        actor=actor or 'system',
+        reason=reason,
+        diff_json=json.dumps(diff) if diff is not None else None,
+        ts=now_str,
+    ))
+    session.commit()
+
+
+def get_finding_timeline(session, finding_id):
+    rows = session.scalars(
+        select(FindingTimeline).where(FindingTimeline.finding_id == finding_id).order_by(FindingTimeline.id.asc())
+    ).all()
+    return [
+        {
+            'id': r.id,
+            'finding_id': r.finding_id,
+            'event_type': r.event_type,
+            'actor': r.actor,
+            'reason': r.reason,
+            'diff': json.loads(r.diff_json) if r.diff_json else None,
+            'ts': r.ts,
+        }
+        for r in rows
+    ]
+
+
 def upsert_relationship(session, rel):
     now_str = str(dt.datetime.now())[:19]
     stmt = pg_insert(AssetRelationship).values(
@@ -871,6 +1765,258 @@ def get_arbac_rules(session):
             'asset_id': r.asset_id,
             'required_finding_category': r.required_finding_category,
             'confidence': float(r.confidence),
+        }
+        for r in rows
+    ]
+
+
+def get_ownership_rules(session):
+    rows = session.scalars(select(OwnershipRule).order_by(OwnershipRule.priority.asc(), OwnershipRule.rule_id.asc())).all()
+    return [
+        {
+            'rule_id': r.rule_id,
+            'priority': r.priority,
+            'asset_tag': r.asset_tag,
+            'business_unit': r.business_unit,
+            'asset_type': r.asset_type,
+            'category': r.category,
+            'environment': r.environment,
+            'team': r.team,
+            'individual': r.individual,
+            'enabled': bool(r.enabled),
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
+def upsert_ownership_rule(session, rule):
+    now_str = str(dt.datetime.now())[:19]
+    stmt = pg_insert(OwnershipRule).values(
+        rule_id=rule['rule_id'],
+        priority=int(rule.get('priority', 100)),
+        asset_tag=rule.get('asset_tag'),
+        business_unit=rule.get('business_unit'),
+        asset_type=rule.get('asset_type'),
+        category=rule.get('category'),
+        environment=rule.get('environment'),
+        team=rule['team'],
+        individual=rule.get('individual'),
+        enabled=bool(rule.get('enabled', True)),
+        created_at=rule.get('created_at') or now_str,
+    ).on_conflict_do_update(
+        index_elements=['rule_id'],
+        set_=dict(
+            priority=int(rule.get('priority', 100)),
+            asset_tag=rule.get('asset_tag'),
+            business_unit=rule.get('business_unit'),
+            asset_type=rule.get('asset_type'),
+            category=rule.get('category'),
+            environment=rule.get('environment'),
+            team=rule['team'],
+            individual=rule.get('individual'),
+            enabled=bool(rule.get('enabled', True)),
+        ),
+    )
+    session.execute(stmt)
+    session.commit()
+
+
+def delete_ownership_rule(session, rule_id):
+    row = session.get(OwnershipRule, rule_id)
+    if not row:
+        return False
+    session.delete(row)
+    session.commit()
+    return True
+
+
+def get_reassignment_history(session, task_id=None):
+    stmt = select(ReassignmentHistory).order_by(ReassignmentHistory.id.desc())
+    if task_id:
+        stmt = stmt.where(ReassignmentHistory.task_id == task_id)
+    rows = session.scalars(stmt).all()
+    return [
+        {
+            'id': r.id,
+            'task_id': r.task_id,
+            'finding_id': r.finding_id,
+            'old_team': r.old_team,
+            'new_team': r.new_team,
+            'old_owner': r.old_owner,
+            'new_owner': r.new_owner,
+            'reason': r.reason,
+            'actor': r.actor,
+            'ts': r.ts,
+        }
+        for r in rows
+    ]
+
+
+def add_task_note(session, task_id, finding_id, author, note, old_status=None, new_status=None, evidence_link=None, attachment_ref=None):
+    now_str = str(dt.datetime.now())[:19]
+    row = TaskNote(
+        task_id=task_id,
+        finding_id=finding_id,
+        author=author or 'system',
+        old_status=old_status,
+        new_status=new_status,
+        note=note,
+        evidence_link=evidence_link,
+        attachment_ref=attachment_ref,
+        created_at=now_str,
+    )
+    session.add(row)
+    session.commit()
+    return {
+        'id': row.id,
+        'task_id': row.task_id,
+        'finding_id': row.finding_id,
+        'author': row.author,
+        'old_status': row.old_status,
+        'new_status': row.new_status,
+        'note': row.note,
+        'evidence_link': row.evidence_link,
+        'attachment_ref': row.attachment_ref,
+        'created_at': row.created_at,
+    }
+
+
+def get_task_notes(session, task_id):
+    rows = session.scalars(select(TaskNote).where(TaskNote.task_id == task_id).order_by(TaskNote.id.asc())).all()
+    return [
+        {
+            'id': r.id,
+            'task_id': r.task_id,
+            'finding_id': r.finding_id,
+            'author': r.author,
+            'old_status': r.old_status,
+            'new_status': r.new_status,
+            'note': r.note,
+            'evidence_link': r.evidence_link,
+            'attachment_ref': r.attachment_ref,
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
+def pause_sla_for_finding(session, finding_id, paused_at):
+    t = session.scalar(select(Task).where(Task.finding_id == finding_id))
+    if t and not t.sla_paused_at:
+        t.sla_paused_at = paused_at
+        t.updated_at = str(dt.datetime.now())[:19]
+        session.commit()
+
+
+def resume_paused_sla_task(session, task_id, paused_days, resumed_at):
+    t = session.get(Task, task_id)
+    if t and t.sla_paused_at:
+        new_due = dt.date.fromisoformat(t.due_date) + dt.timedelta(days=max(0, int(paused_days)))
+        t.due_date = str(new_due)
+        t.sla_paused_days = int(t.sla_paused_days or 0) + max(0, int(paused_days))
+        t.sla_paused_at = None
+        t.updated_at = str(dt.datetime.now())[:19]
+        session.commit()
+
+
+def get_sla_escalation_rules(session):
+    rows = session.scalars(select(SlaEscalationRule).order_by(SlaEscalationRule.delay_days.asc())).all()
+    if not rows:
+        return [
+            {'level': 'due_date_passed', 'delay_days': 0, 'target_role': 'team-lead'},
+            {'level': 'vulnerability_manager', 'delay_days': 3, 'target_role': 'vulnerability-manager'},
+            {'level': 'ciso', 'delay_days': 7, 'target_role': 'ciso'},
+        ]
+    return [{'level': r.level, 'delay_days': r.delay_days, 'target_role': r.target_role} for r in rows]
+
+
+def upsert_sla_escalation_rule(session, level, delay_days, target_role):
+    stmt = pg_insert(SlaEscalationRule).values(
+        level=level, delay_days=int(delay_days), target_role=target_role
+    ).on_conflict_do_update(
+        index_elements=['level'],
+        set_=dict(delay_days=int(delay_days), target_role=target_role),
+    )
+    session.execute(stmt)
+    session.commit()
+
+
+def record_sla_breach_event(session, task_id, finding_id, fix_team, urgency, escalation_level, escalated_to, days_overdue):
+    now_str = str(dt.datetime.now())[:19]
+    session.add(SlaBreachEvent(
+        task_id=task_id,
+        finding_id=finding_id,
+        fix_team=fix_team,
+        urgency=urgency,
+        escalation_level=escalation_level,
+        escalated_to=escalated_to,
+        days_overdue=int(days_overdue),
+        created_at=now_str,
+    ))
+    session.commit()
+
+
+def get_sla_breach_events(session, limit=100):
+    rows = session.scalars(select(SlaBreachEvent).order_by(SlaBreachEvent.id.desc()).limit(limit)).all()
+    return [
+        {
+            'id': r.id,
+            'task_id': r.task_id,
+            'finding_id': r.finding_id,
+            'fix_team': r.fix_team,
+            'urgency': r.urgency,
+            'escalation_level': r.escalation_level,
+            'escalated_to': r.escalated_to,
+            'days_overdue': r.days_overdue,
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
+def update_exception_reminder_stage(session, exception_id, stage):
+    exc = session.get(RiskException, exception_id)
+    if exc:
+        exc.reminder_stage = int(stage)
+        session.commit()
+
+
+def update_exception_approvals(session, exception_id, approvals, reviewer_comment=None):
+    exc = session.get(RiskException, exception_id)
+    if exc:
+        exc.approvals_json = json.dumps(approvals)
+        if reviewer_comment is not None:
+            exc.reviewer_comment = reviewer_comment
+        session.commit()
+
+
+def record_finding_timeline(session, finding_id, event_type, actor, reason=None, diff=None):
+    now_str = str(dt.datetime.now())[:19]
+    session.add(FindingTimeline(
+        finding_id=finding_id,
+        event_type=event_type,
+        actor=actor or 'system',
+        reason=reason,
+        diff_json=json.dumps(diff) if diff is not None else None,
+        ts=now_str,
+    ))
+    session.commit()
+
+
+def get_finding_timeline(session, finding_id):
+    rows = session.scalars(
+        select(FindingTimeline).where(FindingTimeline.finding_id == finding_id).order_by(FindingTimeline.id.asc())
+    ).all()
+    return [
+        {
+            'id': r.id,
+            'finding_id': r.finding_id,
+            'event_type': r.event_type,
+            'actor': r.actor,
+            'reason': r.reason,
+            'diff': json.loads(r.diff_json) if r.diff_json else None,
+            'ts': r.ts,
         }
         for r in rows
     ]
@@ -958,6 +2104,258 @@ def list_attack_path_snapshots(session, limit=20):
             'trigger': r.trigger,
             'paths_count': r.paths_count,
             'arbac_patterns_count': r.arbac_patterns_count,
+        }
+        for r in rows
+    ]
+
+
+def get_ownership_rules(session):
+    rows = session.scalars(select(OwnershipRule).order_by(OwnershipRule.priority.asc(), OwnershipRule.rule_id.asc())).all()
+    return [
+        {
+            'rule_id': r.rule_id,
+            'priority': r.priority,
+            'asset_tag': r.asset_tag,
+            'business_unit': r.business_unit,
+            'asset_type': r.asset_type,
+            'category': r.category,
+            'environment': r.environment,
+            'team': r.team,
+            'individual': r.individual,
+            'enabled': bool(r.enabled),
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
+def upsert_ownership_rule(session, rule):
+    now_str = str(dt.datetime.now())[:19]
+    stmt = pg_insert(OwnershipRule).values(
+        rule_id=rule['rule_id'],
+        priority=int(rule.get('priority', 100)),
+        asset_tag=rule.get('asset_tag'),
+        business_unit=rule.get('business_unit'),
+        asset_type=rule.get('asset_type'),
+        category=rule.get('category'),
+        environment=rule.get('environment'),
+        team=rule['team'],
+        individual=rule.get('individual'),
+        enabled=bool(rule.get('enabled', True)),
+        created_at=rule.get('created_at') or now_str,
+    ).on_conflict_do_update(
+        index_elements=['rule_id'],
+        set_=dict(
+            priority=int(rule.get('priority', 100)),
+            asset_tag=rule.get('asset_tag'),
+            business_unit=rule.get('business_unit'),
+            asset_type=rule.get('asset_type'),
+            category=rule.get('category'),
+            environment=rule.get('environment'),
+            team=rule['team'],
+            individual=rule.get('individual'),
+            enabled=bool(rule.get('enabled', True)),
+        ),
+    )
+    session.execute(stmt)
+    session.commit()
+
+
+def delete_ownership_rule(session, rule_id):
+    row = session.get(OwnershipRule, rule_id)
+    if not row:
+        return False
+    session.delete(row)
+    session.commit()
+    return True
+
+
+def get_reassignment_history(session, task_id=None):
+    stmt = select(ReassignmentHistory).order_by(ReassignmentHistory.id.desc())
+    if task_id:
+        stmt = stmt.where(ReassignmentHistory.task_id == task_id)
+    rows = session.scalars(stmt).all()
+    return [
+        {
+            'id': r.id,
+            'task_id': r.task_id,
+            'finding_id': r.finding_id,
+            'old_team': r.old_team,
+            'new_team': r.new_team,
+            'old_owner': r.old_owner,
+            'new_owner': r.new_owner,
+            'reason': r.reason,
+            'actor': r.actor,
+            'ts': r.ts,
+        }
+        for r in rows
+    ]
+
+
+def add_task_note(session, task_id, finding_id, author, note, old_status=None, new_status=None, evidence_link=None, attachment_ref=None):
+    now_str = str(dt.datetime.now())[:19]
+    row = TaskNote(
+        task_id=task_id,
+        finding_id=finding_id,
+        author=author or 'system',
+        old_status=old_status,
+        new_status=new_status,
+        note=note,
+        evidence_link=evidence_link,
+        attachment_ref=attachment_ref,
+        created_at=now_str,
+    )
+    session.add(row)
+    session.commit()
+    return {
+        'id': row.id,
+        'task_id': row.task_id,
+        'finding_id': row.finding_id,
+        'author': row.author,
+        'old_status': row.old_status,
+        'new_status': row.new_status,
+        'note': row.note,
+        'evidence_link': row.evidence_link,
+        'attachment_ref': row.attachment_ref,
+        'created_at': row.created_at,
+    }
+
+
+def get_task_notes(session, task_id):
+    rows = session.scalars(select(TaskNote).where(TaskNote.task_id == task_id).order_by(TaskNote.id.asc())).all()
+    return [
+        {
+            'id': r.id,
+            'task_id': r.task_id,
+            'finding_id': r.finding_id,
+            'author': r.author,
+            'old_status': r.old_status,
+            'new_status': r.new_status,
+            'note': r.note,
+            'evidence_link': r.evidence_link,
+            'attachment_ref': r.attachment_ref,
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
+def pause_sla_for_finding(session, finding_id, paused_at):
+    t = session.scalar(select(Task).where(Task.finding_id == finding_id))
+    if t and not t.sla_paused_at:
+        t.sla_paused_at = paused_at
+        t.updated_at = str(dt.datetime.now())[:19]
+        session.commit()
+
+
+def resume_paused_sla_task(session, task_id, paused_days, resumed_at):
+    t = session.get(Task, task_id)
+    if t and t.sla_paused_at:
+        new_due = dt.date.fromisoformat(t.due_date) + dt.timedelta(days=max(0, int(paused_days)))
+        t.due_date = str(new_due)
+        t.sla_paused_days = int(t.sla_paused_days or 0) + max(0, int(paused_days))
+        t.sla_paused_at = None
+        t.updated_at = str(dt.datetime.now())[:19]
+        session.commit()
+
+
+def get_sla_escalation_rules(session):
+    rows = session.scalars(select(SlaEscalationRule).order_by(SlaEscalationRule.delay_days.asc())).all()
+    if not rows:
+        return [
+            {'level': 'due_date_passed', 'delay_days': 0, 'target_role': 'team-lead'},
+            {'level': 'vulnerability_manager', 'delay_days': 3, 'target_role': 'vulnerability-manager'},
+            {'level': 'ciso', 'delay_days': 7, 'target_role': 'ciso'},
+        ]
+    return [{'level': r.level, 'delay_days': r.delay_days, 'target_role': r.target_role} for r in rows]
+
+
+def upsert_sla_escalation_rule(session, level, delay_days, target_role):
+    stmt = pg_insert(SlaEscalationRule).values(
+        level=level, delay_days=int(delay_days), target_role=target_role
+    ).on_conflict_do_update(
+        index_elements=['level'],
+        set_=dict(delay_days=int(delay_days), target_role=target_role),
+    )
+    session.execute(stmt)
+    session.commit()
+
+
+def record_sla_breach_event(session, task_id, finding_id, fix_team, urgency, escalation_level, escalated_to, days_overdue):
+    now_str = str(dt.datetime.now())[:19]
+    session.add(SlaBreachEvent(
+        task_id=task_id,
+        finding_id=finding_id,
+        fix_team=fix_team,
+        urgency=urgency,
+        escalation_level=escalation_level,
+        escalated_to=escalated_to,
+        days_overdue=int(days_overdue),
+        created_at=now_str,
+    ))
+    session.commit()
+
+
+def get_sla_breach_events(session, limit=100):
+    rows = session.scalars(select(SlaBreachEvent).order_by(SlaBreachEvent.id.desc()).limit(limit)).all()
+    return [
+        {
+            'id': r.id,
+            'task_id': r.task_id,
+            'finding_id': r.finding_id,
+            'fix_team': r.fix_team,
+            'urgency': r.urgency,
+            'escalation_level': r.escalation_level,
+            'escalated_to': r.escalated_to,
+            'days_overdue': r.days_overdue,
+            'created_at': r.created_at,
+        }
+        for r in rows
+    ]
+
+
+def update_exception_reminder_stage(session, exception_id, stage):
+    exc = session.get(RiskException, exception_id)
+    if exc:
+        exc.reminder_stage = int(stage)
+        session.commit()
+
+
+def update_exception_approvals(session, exception_id, approvals, reviewer_comment=None):
+    exc = session.get(RiskException, exception_id)
+    if exc:
+        exc.approvals_json = json.dumps(approvals)
+        if reviewer_comment is not None:
+            exc.reviewer_comment = reviewer_comment
+        session.commit()
+
+
+def record_finding_timeline(session, finding_id, event_type, actor, reason=None, diff=None):
+    now_str = str(dt.datetime.now())[:19]
+    session.add(FindingTimeline(
+        finding_id=finding_id,
+        event_type=event_type,
+        actor=actor or 'system',
+        reason=reason,
+        diff_json=json.dumps(diff) if diff is not None else None,
+        ts=now_str,
+    ))
+    session.commit()
+
+
+def get_finding_timeline(session, finding_id):
+    rows = session.scalars(
+        select(FindingTimeline).where(FindingTimeline.finding_id == finding_id).order_by(FindingTimeline.id.asc())
+    ).all()
+    return [
+        {
+            'id': r.id,
+            'finding_id': r.finding_id,
+            'event_type': r.event_type,
+            'actor': r.actor,
+            'reason': r.reason,
+            'diff': json.loads(r.diff_json) if r.diff_json else None,
+            'ts': r.ts,
         }
         for r in rows
     ]

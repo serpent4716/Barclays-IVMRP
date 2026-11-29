@@ -117,34 +117,34 @@ Replace the fixed example graph with a model computed from the data.
 
 Ownership
 
-- [ ] 6.1 Ownership rules table (asset tag, business unit, asset type, category, environment -> team and individual), evaluated in priority order. Record which rule matched and why.
-- [ ] 6.2 Unowned queue for findings with no matching rule. Manager assigns and can save the choice as a new rule.
-- [ ] 6.3 Reassignment requires a reason and keeps full history.
+- [x] 6.1 Ownership rules table (asset tag, business unit, asset type, category, environment -> team and individual), evaluated in priority order. Record which rule matched and why.
+- [x] 6.2 Unowned queue for findings with no matching rule. Manager assigns and can save the choice as a new rule.
+- [x] 6.3 Reassignment requires a reason and keeps full history.
 
 Remediation tracking
 
-- [ ] 6.4 Enforce the task state machine (`ASSIGNED -> IN_PROGRESS -> REMEDIATED -> VERIFIED -> CLOSED`, with reopen). Reject invalid transitions.
-- [ ] 6.5 Notes and evidence on every status update (text, link, attachment reference). Fix-team comments thread per task.
-- [ ] 6.6 Verification by rescan (Phase 3.8) and by manual verifier role.
+- [x] 6.4 Enforce the task state machine (`ASSIGNED -> IN_PROGRESS -> REMEDIATED -> VERIFIED -> CLOSED`, with reopen). Reject invalid transitions.
+- [x] 6.5 Notes and evidence on every status update (text, link, attachment reference). Fix-team comments thread per task.
+- [x] 6.6 Verification by rescan (Phase 3.8) and by manual verifier role.
 
 SLA
 
-- [ ] 6.7 SLA breach events table. Escalation levels (for example due date passed -> team lead -> vulnerability manager -> CISO) with configurable delays.
-- [ ] 6.8 SLA clock pauses while an approved exception is active, restarts on expiry. SLA categories by urgency and asset criticality.
-- [ ] 6.9 Aging report by owner, team, urgency and business unit.
+- [x] 6.7 SLA breach events table. Escalation levels (for example due date passed -> team lead -> vulnerability manager -> CISO) with configurable delays.
+- [x] 6.8 SLA clock pauses while an approved exception is active, restarts on expiry. SLA categories by urgency and asset criticality.
+- [x] 6.9 Aging report by owner, team, urgency and business unit.
 
 Exceptions
 
-- [ ] 6.10 Types: temporary and long-term. Required fields: justification, compensating controls, requested duration, residual risk.
-- [ ] 6.11 Approval routing by risk (for example emergency findings need security architect plus manager). Reviewer comments and decision rationale stored.
-- [ ] 6.12 Expiry reminders (14, 7, 1 day) and automatic reopening on expiry.
-- [ ] 6.13 Exception review pack export (PDF or HTML) with finding, risk factors, history and decision [stretch].
+- [x] 6.10 Types: temporary and long-term. Required fields: justification, compensating controls, requested duration, residual risk.
+- [x] 6.11 Approval routing by risk (for example emergency findings need security architect plus manager). Reviewer comments and decision rationale stored.
+- [x] 6.12 Expiry reminders (14, 7, 1 day) and automatic reopening on expiry.
+- [x] 6.13 Exception review pack export (PDF or HTML) with finding, risk factors, history and decision [stretch].
 
 Traceability and explainability
 
-- [ ] 6.14 Finding timeline: every change to score (with factor-by-factor diff), urgency, owner, status, exception and import appears in one chronological history with actor and reason.
-- [ ] 6.15 "Why" panel for every decision: why this score and urgency, why this team, why this SLA, why this attack path. Reads stored rule and factor data, not AI text.
-- [ ] 6.16 Audit log: append-only, each row hash-chained to the previous one, searchable by actor, action, object and date range, exportable as CSV. Add scoring-config and ownership-rule changes to the audit log. Provide an integrity check endpoint.
+- [x] 6.14 Finding timeline: every change to score (with factor-by-factor diff), urgency, owner, status, exception and import appears in one chronological history with actor and reason.
+- [x] 6.15 "Why" panel for every decision: why this score and urgency, why this team, why this SLA, why this attack path. Reads stored rule and factor data, not AI text.
+- [x] 6.16 Audit log: append-only, each row hash-chained to the previous one, searchable by actor, action, object and date range, exportable as CSV. Add scoring-config and ownership-rule changes to the audit log. Provide an integrity check endpoint.
 
 ## Phase 7: Integrations and plug-and-play connectivity [core]
 

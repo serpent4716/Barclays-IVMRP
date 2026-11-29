@@ -3,7 +3,7 @@ import datetime as dt
 from ..auth.rbac import current_user
 from ..db.session import get_session
 from ..db.repository import (
-    get_assets, get_intel, get_teams, get_sources, get_findings,
+    get_assets, get_intel, get_ownership_rules, get_teams, get_sources, get_findings,
     get_or_create_finding_id, get_or_create_task_id,
     upsert_canonical_finding_and_task, log_pipeline_run, log_audit,
     save_attack_path_snapshot,
@@ -11,6 +11,8 @@ from ..db.repository import (
 from ..graph.path_engine import compute_choke_points, compute_detailed_paths, compute_paths
 from ..scoring.score import score_finding, risk_level
 from ..scoring.urgency import compute_urgency
+from ..workflow.ownership import evaluate_ownership
+from ..workflow.sla import compute_sla_category
 from .normalize import normalize_record
 from .dedup import deduplicate_records
 
@@ -23,6 +25,7 @@ def run_pipeline(database_url=None, actor=None):
         intel = get_intel(session)
         teams = get_teams(session)
         sources = get_sources(session)
+        ownership_rules = get_ownership_rules(session)
 
         rels = intel.get('relationships_detailed', intel['relationships'])
         attack_paths = compute_paths(assets, rels)
@@ -47,9 +50,15 @@ def run_pipeline(database_url=None, actor=None):
             f['urgency'] = compute_urgency(f['risk_score'], f['kev'], a['internet_exposed'])
             U = teams['urgency'][f['urgency']]
             f['urgency_label'] = U['label']
-            f['fix_team'] = teams['routing'].get(f['category'], 'security-triage-team')
-            f['business_owner'] = a['owner']
-            f['fix_reason'] = f"{f['category']} issue -> {f['fix_team']}"
+            fix_team, assigned_user, matched_rule_id, fix_reason, is_unowned = evaluate_ownership(
+                a, f['category'], ownership_rules, fallback_routing=teams['routing']
+            )
+            f['fix_team'] = fix_team
+            f['assigned_user'] = assigned_user
+            f['matched_rule_id'] = matched_rule_id
+            f['fix_reason'] = fix_reason
+            f['unowned'] = is_unowned
+            f['business_owner'] = assigned_user or a['owner']
             f['status'] = 'ASSIGNED'
 
             tid = get_or_create_task_id(session, fid)
@@ -60,11 +69,12 @@ def run_pipeline(database_url=None, actor=None):
                 title=f['title'],
                 asset_name=f['asset_name'],
                 fix_team=f['fix_team'],
-                business_owner=a['owner'],
+                business_owner=f['business_owner'],
                 urgency=f['urgency'],
                 status='ASSIGNED',
                 due_date=str(dt.date.fromisoformat(f['first_seen']) + dt.timedelta(days=U['sla_days'])),
                 closed_at=None,
+                sla_category=compute_sla_category(f['urgency'], a['criticality']),
             )
             upsert_canonical_finding_and_task(session, f, t_default)
 

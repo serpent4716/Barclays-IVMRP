@@ -9,8 +9,8 @@ from werkzeug.security import generate_password_hash
 from ...core.config import SEED_DIR, is_demo_mode
 from ..models import (
     AiPrompt, ArbacRule, Asset, AssetRelationship, CategoryGuidance, IntelEpss, IntelKev,
-    IntelNvd, IntelWeight, SourceConfig, SourceRecord, TeamDescription,
-    TeamRouting, TeamUrgency, User
+    IntelNvd, IntelWeight, OwnershipRule, SlaEscalationRule, SourceConfig, SourceRecord,
+    TeamDescription, TeamRouting, TeamUrgency, User
 )
 from ..session import get_session, init_db
 
@@ -184,10 +184,48 @@ def seed_arbac_rules(session):
     session.commit()
 
 
+DEFAULT_OWNERSHIP_RULES = [
+    {'rule_id': 'OWN-001', 'priority': 10, 'business_unit': 'Core Banking', 'category': 'database', 'team': 'dba-team', 'individual': 'alice.db@ivmrp.local'},
+    {'rule_id': 'OWN-002', 'priority': 20, 'asset_tag': 'k8s-cluster-a', 'team': 'platform-team', 'individual': 'bob.k8s@ivmrp.local'},
+    {'rule_id': 'OWN-003', 'priority': 30, 'category': 'secret_exposure', 'team': 'security-triage-team', 'individual': 'sec.triage@ivmrp.local'},
+    {'rule_id': 'OWN-004', 'priority': 40, 'environment': 'prod', 'category': 'java-library', 'team': 'backend-dev-team', 'individual': 'dev.lead@ivmrp.local'},
+]
+
+DEFAULT_SLA_ESCALATION_RULES = [
+    {'level': 'due_date_passed', 'delay_days': 0, 'target_role': 'team-lead'},
+    {'level': 'vulnerability_manager', 'delay_days': 3, 'target_role': 'vulnerability-manager'},
+    {'level': 'ciso', 'delay_days': 7, 'target_role': 'ciso'},
+]
+
+
+def seed_workflow_rules(session):
+    now_str = str(dt.datetime.now())[:19]
+    for r in DEFAULT_OWNERSHIP_RULES:
+        stmt = pg_insert(OwnershipRule).values(
+            rule_id=r['rule_id'],
+            priority=r['priority'],
+            asset_tag=r.get('asset_tag'),
+            business_unit=r.get('business_unit'),
+            asset_type=r.get('asset_type'),
+            category=r.get('category'),
+            environment=r.get('environment'),
+            team=r['team'],
+            individual=r.get('individual'),
+            enabled=True,
+            created_at=now_str,
+        ).on_conflict_do_nothing(index_elements=['rule_id'])
+        session.execute(stmt)
+    for e in DEFAULT_SLA_ESCALATION_RULES:
+        stmt = pg_insert(SlaEscalationRule).values(**e).on_conflict_do_nothing(index_elements=['level'])
+        session.execute(stmt)
+    session.commit()
+
+
 def seed_all(session):
     seed_from_json(session)
     seed_default_users(session)
     seed_arbac_rules(session)
+    seed_workflow_rules(session)
 
 
 if __name__ == '__main__':

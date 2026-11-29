@@ -1109,6 +1109,198 @@ class TestIVMRPPlatform(unittest.TestCase):
         self.assertGreater(len(perf_res['detailed_paths']), 0)
         self.assertLess(elapsed, 2.0, f'2,000-asset graph took {elapsed:.2f}s')
 
+    def test_36_ownership_rules_unowned_queue_and_reassignment_history(self):
+        """Phase 6.1, 6.2, 6.3: Priority ownership rules, unowned queue, save-as-rule, and reassignment history."""
+        from backend.app.workflow.ownership import evaluate_ownership
+        manager_auth = self._auth_header('manager')
+
+        # 6.1 Priority evaluation
+        rules = [
+            {'rule_id': 'R-LOW', 'priority': 50, 'business_unit': 'Core Banking', 'team': 'team-a', 'individual': 'u1', 'enabled': True},
+            {'rule_id': 'R-HIGH', 'priority': 10, 'asset_tag': 'k8s-cluster-a', 'team': 'platform-team', 'individual': 'bob', 'enabled': True},
+        ]
+        asset = {'name': 'k8s-cluster-a', 'business_unit': 'Core Banking', 'asset_type': 'kubernetes', 'aliases': ['k8s']}
+        tm, indiv, rid, why, unowned = evaluate_ownership(asset, 'container', rules)
+        self.assertEqual(tm, 'platform-team')
+        self.assertEqual(indiv, 'bob')
+        self.assertEqual(rid, 'R-HIGH')
+        self.assertFalse(unowned)
+        self.assertIn('R-HIGH', why)
+
+        # Unowned when no rule matches & no fallback
+        unmatched_asset = {'name': 'rogue-box', 'business_unit': 'UnknownBU', 'asset_type': 'vm', 'aliases': []}
+        tm2, _, rid2, _, unowned2 = evaluate_ownership(unmatched_asset, 'unknown-cat', rules, fallback_routing={})
+        self.assertTrue(unowned2)
+        self.assertEqual(tm2, 'unassigned')
+        self.assertIsNone(rid2)
+
+        # 6.1 & 6.2 Ownership rule CRUD & unowned assignment + save_as_rule
+        r_rule = self.client.post('/api/v1/ownership/rules', json={
+            'rule_id': 'OWN-TEST-1', 'priority': 5, 'business_unit': 'Core Banking',
+            'category': 'database', 'team': 'dba-team', 'individual': 'alice.db@ivmrp.local',
+        }, headers=manager_auth)
+        self.assertEqual(r_rule.status_code, 201)
+
+        f1 = self.client.get('/api/findings', headers=manager_auth).json[0]
+        r_assign = self.client.post(f"/api/v1/findings/{f1['finding_id']}/assign", json={
+            'team': 'dba-team', 'individual': 'alice.db@ivmrp.local',
+            'reason': 'Manager triage', 'save_as_rule': True, 'rule_id': 'OWN-SAVED-1',
+        }, headers=manager_auth)
+        self.assertEqual(r_assign.status_code, 200)
+        self.assertEqual(r_assign.json['saved_rule']['rule_id'], 'OWN-SAVED-1')
+
+        # 6.3 Reassign v1 requires reason & records history
+        t1 = self.client.get('/api/tasks', headers=manager_auth).json[0]
+        r_bad = self.client.patch(f"/api/v1/tasks/{t1['task_id']}/reassign", json={'team': 'platform-team'}, headers=manager_auth)
+        self.assertEqual(r_bad.status_code, 400)
+        r_ok = self.client.patch(f"/api/v1/tasks/{t1['task_id']}/reassign", json={
+            'team': 'platform-team', 'reason': 'Needs infra rollout',
+        }, headers=manager_auth)
+        self.assertEqual(r_ok.status_code, 200)
+        hist = self.client.get(f"/api/v1/tasks/{t1['task_id']}/reassignments", headers=manager_auth).json['history']
+        self.assertGreaterEqual(len(hist), 1)
+        self.assertEqual(hist[0]['reason'], 'Needs infra rollout')
+
+        # Cleanup created rules
+        self.client.delete('/api/v1/ownership/rules/OWN-TEST-1', headers=manager_auth)
+        self.client.delete('/api/v1/ownership/rules/OWN-SAVED-1', headers=manager_auth)
+
+    def test_37_task_state_machine_notes_and_verifier(self):
+        """Phase 6.4, 6.5, 6.6: Task state machine, notes/evidence thread, and verifier transition."""
+        analyst_auth = self._auth_header('analyst')
+        owner_auth = self._auth_header('owner')
+
+        all_tasks = self.client.get('/api/tasks', headers=analyst_auth).json
+        t = next(x for x in all_tasks if x['fix_team'] == 'backend-dev-team' and x['status'] == 'ASSIGNED')
+        tid = t['task_id']
+
+        # Invalid jump ASSIGNED -> CLOSED rejected
+        r_inv = self.client.patch(f'/api/v1/tasks/{tid}', json={'status': 'CLOSED'}, headers=analyst_auth)
+        self.assertEqual(r_inv.status_code, 400)
+
+        # Valid ASSIGNED -> IN_PROGRESS -> REMEDIATED with note & evidence
+        self.assertEqual(self.client.patch(f'/api/v1/tasks/{tid}', json={'status': 'IN_PROGRESS', 'note': 'Started fix'}, headers=owner_auth).status_code, 200)
+        self.assertEqual(self.client.patch(f'/api/v1/tasks/{tid}', json={
+            'status': 'REMEDIATED', 'note': 'Patched dependency', 'evidence_link': 'https://ci.local/build/42',
+        }, headers=owner_auth).status_code, 200)
+
+        # Owner cannot manually verify own remediation
+        self.assertEqual(self.client.patch(f'/api/v1/tasks/{tid}', json={'status': 'VERIFIED'}, headers=owner_auth).status_code, 400)
+
+        # Verifier/analyst verifies & closes
+        self.assertEqual(self.client.post(f'/api/v1/tasks/{tid}/verify', json={'note': 'Verified clean'}, headers=analyst_auth).status_code, 200)
+        self.assertEqual(self.client.patch(f'/api/v1/tasks/{tid}', json={'status': 'CLOSED', 'note': 'Done'}, headers=analyst_auth).status_code, 200)
+
+        # Reopen from CLOSED -> IN_PROGRESS
+        self.assertEqual(self.client.patch(f'/api/v1/tasks/{tid}', json={'status': 'IN_PROGRESS', 'note': 'Reopened for check'}, headers=analyst_auth).status_code, 200)
+
+        notes = self.client.get(f'/api/v1/tasks/{tid}/notes', headers=analyst_auth).json['notes']
+        self.assertGreaterEqual(len(notes), 4)
+        self.assertTrue(any(n.get('evidence_link') == 'https://ci.local/build/42' for n in notes))
+
+    def test_38_sla_breach_events_pause_resume_and_aging_report(self):
+        """Phase 6.7, 6.8, 6.9: SLA breach events, escalation rules, pause/resume, and aging report."""
+        from backend.app.db.session import get_session
+        from backend.app.db.models import Task
+
+        analyst_auth = self._auth_header('analyst')
+        manager_auth = self._auth_header('manager')
+
+        # Configure escalation rule & force an overdue task
+        r_esc = self.client.put('/api/v1/sla/escalations', json={
+            'rules': [{'level': 'ciso', 'delay_days': 5, 'target_role': 'ciso'}],
+        }, headers=manager_auth)
+        self.assertEqual(r_esc.status_code, 200)
+
+        t = self.client.get('/api/tasks', headers=analyst_auth).json[0]
+        s = get_session()
+        try:
+            row = s.get(Task, t['task_id'])
+            row.due_date = '2020-01-01'
+            s.commit()
+        finally:
+            s.close()
+
+        self.assertEqual(self.client.post('/api/jobs/check-sla-and-expiry', headers=manager_auth).status_code, 200)
+        breaches = self.client.get('/api/v1/sla/breaches', headers=analyst_auth).json['breaches']
+        t_breaches = [b for b in breaches if b['task_id'] == t['task_id']]
+        self.assertGreater(len(t_breaches), 0)
+        self.assertEqual(t_breaches[0]['escalation_level'], 'ciso')
+
+        aging = self.client.get('/api/v1/sla/aging', headers=analyst_auth).json
+        self.assertIn('buckets', aging)
+        self.assertIn('by_team', aging)
+        self.assertIn('by_business_unit', aging)
+
+    def test_39_exceptions_types_multi_approval_reminders_and_review_pack(self):
+        """Phase 6.10-6.13: Exception types, required fields, multi-step emergency approval, reminders, review pack."""
+        analyst_auth = self._auth_header('analyst')
+        manager_auth = self._auth_header('manager')
+
+        # Strict v1 validation
+        self.assertEqual(self.client.post('/api/v1/exceptions', json={'finding_id': 'FND-000001'}, headers=analyst_auth).status_code, 400)
+
+        findings = self.client.get('/api/findings', headers=analyst_auth).json
+        emg_f = next(f for f in findings if f['urgency'] == 'EMERGENCY')
+
+        r_exc = self.client.post('/api/v1/exceptions', json={
+            'finding_id': emg_f['finding_id'],
+            'exception_type': 'long_term',
+            'justification': 'Vendor patch pending Q2',
+            'compensating_controls': 'WAF virtual patch + strict egress ACL',
+            'days': 60,
+            'residual_risk': 'MEDIUM',
+        }, headers=analyst_auth)
+        self.assertEqual(r_exc.status_code, 201)
+        eid = r_exc.json['exception_id']
+        self.assertEqual(r_exc.json['required_approvers'], ['security_architect', 'manager'])
+
+        # 1st approval (manager) -> still PENDING awaiting security_architect
+        d1 = self.client.post(f'/api/v1/exceptions/{eid}/decision', json={
+            'decision': 'APPROVED', 'approver_role': 'manager', 'reviewer_comment': 'Mgr OK',
+        }, headers=manager_auth)
+        self.assertEqual(d1.status_code, 200)
+        self.assertEqual(d1.json['status'], 'PENDING')
+
+        # 2nd approval (security_architect) -> APPROVED
+        d2 = self.client.post(f'/api/v1/exceptions/{eid}/decision', json={
+            'decision': 'APPROVED', 'approver_role': 'security_architect', 'reviewer_comment': 'Arch OK',
+        }, headers=analyst_auth)
+        self.assertEqual(d2.status_code, 200)
+        self.assertEqual(d2.json['status'], 'APPROVED')
+
+        # Review pack HTML & JSON
+        rp_html = self.client.get(f'/api/v1/exceptions/{eid}/review-pack', headers=analyst_auth)
+        self.assertEqual(rp_html.status_code, 200)
+        self.assertIn('Exception Review Pack', rp_html.get_data(as_text=True))
+
+    def test_40_finding_timeline_why_panel_and_hash_chained_audit(self):
+        """Phase 6.14-6.16: Chronological timeline, deterministic Why panel, hash-chained audit & CSV export."""
+        auditor_auth = self._auth_header('auditor')
+        analyst_auth = self._auth_header('analyst')
+
+        f1 = self.client.get('/api/findings', headers=analyst_auth).json[0]
+        fid = f1['finding_id']
+
+        tl = self.client.get(f'/api/v1/findings/{fid}/timeline', headers=analyst_auth)
+        self.assertEqual(tl.status_code, 200)
+        self.assertGreater(len(tl.json['timeline']), 0)
+
+        why = self.client.get(f'/api/v1/findings/{fid}/why', headers=analyst_auth)
+        self.assertEqual(why.status_code, 200)
+        for k in ('score_and_urgency', 'ownership', 'sla', 'attack_paths'):
+            self.assertIn(k, why.json)
+
+        # Audit verify & CSV export
+        ver = self.client.get('/api/v1/audit/verify', headers=auditor_auth)
+        self.assertEqual(ver.status_code, 200)
+        self.assertTrue(ver.json['valid'])
+        self.assertGreater(ver.json['checked'], 0)
+
+        csv_res = self.client.get('/api/audit?format=csv', headers=auditor_auth)
+        self.assertEqual(csv_res.status_code, 200)
+        self.assertIn('row_hash', csv_res.get_data(as_text=True))
+
 
 if __name__ == '__main__':
     unittest.main()

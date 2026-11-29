@@ -3,7 +3,8 @@ from flask import Blueprint, jsonify, request
 from ..auth.rbac import current_user, need
 from ..db.session import get_connection
 from ..db.repository import (
-    get_assets, get_intel, get_findings, get_tasks, get_exceptions, get_categories
+    get_assets, get_categories, get_exceptions, get_finding_timeline,
+    get_findings, get_intel, get_tasks,
 )
 from ..graph.path_engine import compute_paths
 from ..workflow.sla import is_overdue
@@ -110,3 +111,70 @@ def detail(fid):
         link='https://nvd.nist.gov/vuln/detail/' + f['cve_id'] if f['real_cve'] else None,
         exceptions=[e for e in exceptions.values() if e['finding_id'] == fid]
     )
+
+
+def _build_why_panel(f, a, t, ps):
+    return {
+        'score_and_urgency': {
+            'risk_score': f['risk_score'],
+            'risk_level': f['risk_level'],
+            'urgency': f['urgency'],
+            'urgency_label': f['urgency_label'],
+            'factors': f['risk_factors'],
+        },
+        'ownership': {
+            'fix_team': f['fix_team'],
+            'assigned_user': f.get('assigned_user'),
+            'matched_rule_id': f.get('matched_rule_id'),
+            'reason': f.get('fix_reason'),
+        },
+        'sla': {
+            'task_id': t['task_id'] if t else None,
+            'due_date': t['due_date'] if t else None,
+            'sla_category': t.get('sla_category') if t else None,
+            'sla_paused_at': t.get('sla_paused_at') if t else None,
+            'sla_paused_days': t.get('sla_paused_days', 0) if t else 0,
+        },
+        'attack_paths': {
+            'asset_id': f['asset_id'],
+            'asset_name': a['name'],
+            'paths_through_asset': ps,
+        },
+    }
+
+
+@bp.get('/api/v1/findings/<fid>/timeline')
+@need()
+def finding_timeline_api(fid):
+    conn = get_connection()
+    try:
+        f = get_findings(conn).get(fid)
+        if not f:
+            return jsonify(error='not found'), 404
+        if _is_owner_forbidden(current_user(), f):
+            return jsonify(error='forbidden: finding belongs to another team'), 403
+        return jsonify(finding_id=fid, timeline=get_finding_timeline(conn, fid))
+    finally:
+        conn.close()
+
+
+@bp.get('/api/v1/findings/<fid>/why')
+@need()
+def finding_why_api(fid):
+    conn = get_connection()
+    try:
+        f = get_findings(conn).get(fid)
+        if not f:
+            return jsonify(error='not found'), 404
+        if _is_owner_forbidden(current_user(), f):
+            return jsonify(error='forbidden: finding belongs to another team'), 403
+        assets = get_assets(conn)
+        intel = get_intel(conn)
+        tasks = get_tasks(conn)
+    finally:
+        conn.close()
+    a = assets[f['asset_id']]
+    attack_paths = compute_paths(assets, intel.get('relationships_detailed', intel['relationships']))
+    ps = [' → '.join(assets[x]['name'] for x in p) for p in attack_paths if f['asset_id'] in p]
+    t = next((t for t in tasks.values() if t['finding_id'] == fid), None)
+    return jsonify(_build_why_panel(f, a, t, ps))

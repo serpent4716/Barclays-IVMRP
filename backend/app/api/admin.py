@@ -1,14 +1,16 @@
 """Admin, governance, sources, teams, and audit API routes."""
-from flask import Blueprint, jsonify
-from ..auth.rbac import need
+import csv
+import io
+from flask import Blueprint, Response, jsonify, request
+from ..auth.rbac import current_user, need
 from ..auth.users import list_users, get_user_by_username, create_user
 from ..core.config import ROLES
 from ..core.logging import audit_event
 from ..core.security import rjson, validate_password
 from ..db.session import get_connection
 from ..db.repository import (
-    get_audit_log, get_intel, get_teams, get_sources,
-    update_weights, update_sla_days
+    get_audit_log, get_intel, get_teams, get_sources, log_audit,
+    update_weights, update_sla_days, verify_audit_chain,
 )
 from ..ingest.pipeline import run_pipeline
 from ..workflow.metrics import compute_stats
@@ -95,9 +97,36 @@ def teams():
 @bp.get('/api/audit')
 @need('admin', 'auditor')
 def aud():
+    actor = request.args.get('actor')
+    action = request.args.get('action')
+    object_id = request.args.get('object_id')
+    start_date = request.args.get('start_date')
+    end_date = request.args.get('end_date')
+    fmt = (request.args.get('format') or 'json').lower()
     conn = get_connection()
     try:
-        return jsonify(get_audit_log(conn))
+        rows = get_audit_log(
+            conn, actor=actor, action=action, object_id=object_id,
+            start_date=start_date, end_date=end_date,
+        )
+        if fmt == 'csv':
+            buf = io.StringIO()
+            writer = csv.DictWriter(buf, fieldnames=['id', 'ts', 'user', 'action', 'object_type', 'object_id', 'detail', 'prev_hash', 'row_hash'])
+            writer.writeheader()
+            for r in rows:
+                writer.writerow(r)
+            return Response(buf.getvalue(), mimetype='text/csv')
+        return jsonify(rows)
+    finally:
+        conn.close()
+
+
+@bp.get('/api/v1/audit/verify')
+@need('admin', 'auditor')
+def audit_verify_api():
+    conn = get_connection()
+    try:
+        return jsonify(verify_audit_chain(conn))
     finally:
         conn.close()
 
@@ -136,6 +165,13 @@ def update_config():
         conn.close()
 
     run_pipeline()
+    u = current_user()
+    actor = u['username'] if u else 'system'
+    conn2 = get_connection()
+    try:
+        log_audit(conn2, actor, 'config_update', f'Updated weights={weights} sla_days={sla_days}', object_type='config', object_id='scoring')
+    finally:
+        conn2.close()
     audit_event('config_update', f'Updated weights={bool(weights)} sla_days={bool(sla_days)}')
 
     conn = get_connection()
