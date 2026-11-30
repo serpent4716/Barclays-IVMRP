@@ -48,9 +48,11 @@ export function FindingsPage() {
   const detail = detailQ.data as Record<string, unknown> | undefined;
   const why = whyQ.data as Record<string, Record<string, unknown>> | undefined;
   const secretMeta = (detail?.secret_metadata || selected?.secret_metadata) as Finding['secret_metadata'];
-  const findingRows = data as unknown as Array<Record<string, unknown>>;
-  const urgDist = countBy(findingRows, 'urgency', 'UNKNOWN');
   const topFindings = [...data].sort((a, b) => b.risk_score - a.risk_score).slice(0, 6);
+  const kevCount = data.filter((f) => f.kev).length;
+  const highEpssCount = data.filter((f) => f.epss >= 0.5).length;
+  const secretCount = data.filter((f) => !f.real_cve).length;
+  const criticalCount = data.filter((f) => f.risk_score >= 85).length;
 
   return (
     <>
@@ -64,20 +66,21 @@ export function FindingsPage() {
       {data.length > 0 && (
         <div className="grid grid-2">
           <div className="card">
-            <h2>Findings by Urgency</h2>
-            <div style={{ maxHeight: 210, display: 'flex', justifyContent: 'center' }}>
-              <Doughnut
+            <h2>Exploitability &amp; Threat Intel Signals</h2>
+            <div style={{ maxHeight: 210 }}>
+              <Bar
                 data={{
-                  labels: urgDist.labels,
+                  labels: ['CISA KEV', 'High EPSS (>=0.5)', 'Secret Leaks', 'Critical (>=85)'],
                   datasets: [
                     {
-                      data: urgDist.values,
-                      backgroundColor: urgDist.labels.map((l, i) => URGENCY_COLORS[l] || PALETTE[i % PALETTE.length]),
-                      borderWidth: 0,
+                      label: 'Findings',
+                      data: [kevCount, highEpssCount, secretCount, criticalCount],
+                      backgroundColor: ['#ef4444', '#f59e0b', '#8b5cf6', '#dc2626'],
+                      borderRadius: 6,
                     },
                   ],
                 }}
-                options={{ maintainAspectRatio: false, plugins: { legend: { position: 'right' } } }}
+                options={{ maintainAspectRatio: false, plugins: { legend: { display: false } } }}
               />
             </div>
           </div>

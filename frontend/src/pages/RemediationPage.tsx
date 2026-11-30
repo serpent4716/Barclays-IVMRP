@@ -46,7 +46,12 @@ export function RemediationPage() {
 
   const taskRows = (tasksQ.data || []) as unknown as Array<Record<string, unknown>>;
   const statusDist = countBy(taskRows, 'status', 'OPEN');
-  const urgDist = countBy(taskRows, 'urgency', 'MEDIUM');
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const pausedCount = taskRows.filter((r) => Boolean(r.sla_paused_at)).length;
+  const overdueCount = taskRows.filter(
+    (r) => !r.sla_paused_at && r.status !== 'CLOSED' && r.status !== 'VERIFIED' && String(r.due_date || '') < todayStr
+  ).length;
+  const onTrackCount = Math.max(0, taskRows.length - pausedCount - overdueCount);
 
   return (
     <>
@@ -88,15 +93,15 @@ export function RemediationPage() {
             </div>
           </div>
           <div className="card">
-            <h2>Tasks by Urgency</h2>
+            <h2>SLA Health (On-Track vs Overdue vs Paused)</h2>
             <div style={{ maxHeight: 210, display: 'flex', justifyContent: 'center' }}>
               <Doughnut
                 data={{
-                  labels: urgDist.labels,
+                  labels: ['On-Track', 'Overdue', 'SLA Paused'],
                   datasets: [
                     {
-                      data: urgDist.values,
-                      backgroundColor: urgDist.labels.map((l, i) => URGENCY_COLORS[l] || PALETTE[i % PALETTE.length]),
+                      data: [onTrackCount, overdueCount, pausedCount],
+                      backgroundColor: ['#10b981', '#ef4444', '#f59e0b'],
                       borderWidth: 0,
                     },
                   ],

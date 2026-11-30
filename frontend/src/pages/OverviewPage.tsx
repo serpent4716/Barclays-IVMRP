@@ -1,13 +1,19 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
 import { ErrorState } from '../components/States';
 import { DataTable } from '../components/DataTable';
 import { StatusBadge, UrgencyBadge } from '../components/Badges';
 import { Bar, Doughnut, PALETTE, URGENCY_COLORS, countBy } from '../components/Charts';
 
 export function OverviewPage() {
+  const { user } = useAuth();
+  const isManager = user?.role === 'manager';
+
   const queuesQ = useQuery({ queryKey: ['op-queues'], queryFn: api.getOperationalQueues });
   const healthQ = useQuery({ queryKey: ['op-health'], queryFn: api.getHealthMetrics });
+  const forecastQ = useQuery({ queryKey: ['sla-forecast'], queryFn: api.getSlaForecast });
+  const teamsQ = useQuery({ queryKey: ['team-metrics'], queryFn: api.getTeamMetrics, enabled: !isManager });
 
   if (queuesQ.isLoading || healthQ.isLoading) return <div className="card">Loading operational overview...</div>;
   if (queuesQ.error) return <ErrorState message={queuesQ.error.message} onRetry={queuesQ.refetch} />;
@@ -23,6 +29,10 @@ export function OverviewPage() {
   const importsMeta = (health.imports as Record<string, unknown>) || {};
   const lastImport = (importsMeta.last_run as Record<string, unknown>) || null;
 
+  const forecasts = (forecastQ.data?.forecasts as Array<Record<string, unknown>>) || [];
+  const forecastDist = countBy(forecasts, 'breach_likelihood', 'LOW');
+  const teamMetrics = ((teamsQ.data?.teams as Array<Record<string, unknown>>) || []);
+
   const urgencyDist = countBy(awaiting, 'urgency', 'UNKNOWN');
   const teamDist = countBy(awaiting, 'fix_team', 'unassigned');
 
@@ -30,9 +40,15 @@ export function OverviewPage() {
     <>
       <div className="page-header">
         <div>
-          <span className="page-eyebrow">Operations Command · Live Queue Telemetry</span>
-          <h1>Operational Overview</h1>
-          <p className="page-sub">Triage queues, overdue SLA groups, team workload, and import/connector health</p>
+          <span className="page-eyebrow">
+            {isManager ? 'Management Summary · Team & SLA Posture' : 'Analyst Operations · Deep Queue Telemetry'}
+          </span>
+          <h1>{isManager ? 'Team & SLA Summary' : 'Operational Overview'}</h1>
+          <p className="page-sub">
+            {isManager
+              ? 'High-level team workload, overdue SLA groups, and breach risk summary'
+              : 'In-depth triage queues, SLA breach forecast, team aging, and import/connector health'}
+          </p>
         </div>
       </div>
 
@@ -57,18 +73,30 @@ export function OverviewPage() {
         </div>
       </div>
 
-      {awaiting.length > 0 && (
+      {isManager ? (
         <div className="grid grid-2">
           <div className="card">
-            <h2>Queue by Urgency</h2>
-            <div style={{ maxHeight: 240, display: 'flex', justifyContent: 'center' }}>
+            <h2>Team Workload Summary</h2>
+            <div style={{ maxHeight: 230 }}>
+              <Bar
+                data={{
+                  labels: teamDist.labels,
+                  datasets: [{ label: 'Open Tasks', data: teamDist.values, backgroundColor: '#10b981', borderRadius: 6 }],
+                }}
+                options={{ maintainAspectRatio: false, plugins: { legend: { display: false } } }}
+              />
+            </div>
+          </div>
+          <div className="card">
+            <h2>SLA Breach Risk Summary</h2>
+            <div style={{ maxHeight: 230, display: 'flex', justifyContent: 'center' }}>
               <Doughnut
                 data={{
-                  labels: urgencyDist.labels,
+                  labels: forecastDist.labels,
                   datasets: [
                     {
-                      data: urgencyDist.values,
-                      backgroundColor: urgencyDist.labels.map((l, i) => URGENCY_COLORS[l] || PALETTE[i % PALETTE.length]),
+                      data: forecastDist.values,
+                      backgroundColor: forecastDist.labels.map((l, i) => URGENCY_COLORS[l] || PALETTE[i % PALETTE.length]),
                       borderWidth: 0,
                     },
                   ],
@@ -77,27 +105,83 @@ export function OverviewPage() {
               />
             </div>
           </div>
+        </div>
+      ) : (
+        awaiting.length > 0 && (
+          <div className="grid grid-2">
+            <div className="card">
+              <h2>Queue by Urgency</h2>
+              <div style={{ maxHeight: 220, display: 'flex', justifyContent: 'center' }}>
+                <Doughnut
+                  data={{
+                    labels: urgencyDist.labels,
+                    datasets: [
+                      {
+                        data: urgencyDist.values,
+                        backgroundColor: urgencyDist.labels.map((l, i) => URGENCY_COLORS[l] || PALETTE[i % PALETTE.length]),
+                        borderWidth: 0,
+                      },
+                    ],
+                  }}
+                  options={{ maintainAspectRatio: false, plugins: { legend: { position: 'right' } } }}
+                />
+              </div>
+            </div>
 
-          <div className="card">
-            <h2>Open Findings by Fix Team</h2>
-            <div style={{ maxHeight: 240 }}>
-              <Bar
-                data={{
-                  labels: teamDist.labels,
-                  datasets: [
-                    {
-                      label: 'Open Tasks',
-                      data: teamDist.values,
-                      backgroundColor: '#10b981',
-                      borderRadius: 6,
-                    },
-                  ],
-                }}
-                options={{ maintainAspectRatio: false, plugins: { legend: { display: false } } }}
-              />
+            <div className="card">
+              <h2>Open Findings by Fix Team</h2>
+              <div style={{ maxHeight: 220 }}>
+                <Bar
+                  data={{
+                    labels: teamDist.labels,
+                    datasets: [{ label: 'Open Tasks', data: teamDist.values, backgroundColor: '#10b981', borderRadius: 6 }],
+                  }}
+                  options={{ maintainAspectRatio: false, plugins: { legend: { display: false } } }}
+                />
+              </div>
+            </div>
+
+            <div className="card">
+              <h2>SLA Breach Likelihood Forecast</h2>
+              <div style={{ maxHeight: 220 }}>
+                <Bar
+                  data={{
+                    labels: forecastDist.labels,
+                    datasets: [
+                      {
+                        label: 'Tasks',
+                        data: forecastDist.values,
+                        backgroundColor: forecastDist.labels.map((l, i) => URGENCY_COLORS[l] || PALETTE[i % PALETTE.length]),
+                        borderRadius: 6,
+                      },
+                    ],
+                  }}
+                  options={{ maintainAspectRatio: false, plugins: { legend: { display: false } } }}
+                />
+              </div>
+            </div>
+
+            <div className="card">
+              <h2>Team Average Age (Days)</h2>
+              <div style={{ maxHeight: 220 }}>
+                <Bar
+                  data={{
+                    labels: teamMetrics.map((t) => String(t.team || t.fix_team || 'team')),
+                    datasets: [
+                      {
+                        label: 'Avg Age (Days)',
+                        data: teamMetrics.map((t) => Number(t.avg_age_days || 0)),
+                        backgroundColor: '#3b82f6',
+                        borderRadius: 6,
+                      },
+                    ],
+                  }}
+                  options={{ maintainAspectRatio: false, plugins: { legend: { display: false } } }}
+                />
+              </div>
             </div>
           </div>
-        </div>
+        )
       )}
 
       {overdueGroups.length > 0 && (
@@ -116,78 +200,64 @@ export function OverviewPage() {
         </div>
       )}
 
-      <div className="card">
-        <h2>Awaiting Triage Queue</h2>
-        <DataTable
-          rows={awaiting}
-          storageKey="awaiting_triage"
-          columns={[
-            { key: 'task_id', label: 'Task' },
-            { key: 'cve_id', label: 'CVE / ID' },
-            { key: 'asset_name', label: 'Asset' },
-            { key: 'fix_team', label: 'Fix Team' },
-            { key: 'urgency', label: 'Urgency', render: (r) => <UrgencyBadge urgency={String(r.urgency)} /> },
-            { key: 'status', label: 'Status', render: (r) => <StatusBadge status={String(r.status || 'ASSIGNED')} /> },
-            { key: 'due_date', label: 'Due Date' },
-          ]}
-        />
-      </div>
-
-      {dueSoon.length > 0 && (
+      {!isManager && (
         <div className="card">
-          <h2>Due in Next 48 Hours</h2>
+          <h2>Awaiting Triage Queue</h2>
           <DataTable
-            rows={dueSoon}
-            storageKey="due_48h"
+            rows={awaiting}
+            storageKey="awaiting_triage"
             columns={[
               { key: 'task_id', label: 'Task' },
               { key: 'cve_id', label: 'CVE / ID' },
               { key: 'asset_name', label: 'Asset' },
-              { key: 'fix_team', label: 'Team' },
+              { key: 'fix_team', label: 'Fix Team' },
               { key: 'urgency', label: 'Urgency', render: (r) => <UrgencyBadge urgency={String(r.urgency)} /> },
+              { key: 'status', label: 'Status', render: (r) => <StatusBadge status={String(r.status || 'ASSIGNED')} /> },
               { key: 'due_date', label: 'Due Date' },
             ]}
           />
         </div>
       )}
 
-      <div className="grid grid-2">
-        <div className="card">
-          <h2>Import &amp; Stale Source Health</h2>
-          {lastImport ? (
-            <div style={{ marginBottom: 12, fontSize: 13 }}>
-              <strong>Last Import:</strong> {String(lastImport.job_id)} ({String(lastImport.detected_format)}) —{' '}
-              <StatusBadge status={String(lastImport.status)} /> · {String(lastImport.completed_at)}
-            </div>
-          ) : (
-            <p className="muted">No import runs recorded yet.</p>
-          )}
-          <DataTable
-            rows={staleSources}
-            storageKey="stale_sources"
-            columns={[
-              { key: 'source_id', label: 'Source' },
-              { key: 'name', label: 'Scanner' },
-              { key: 'days_stale', label: 'Days Stale' },
-              { key: 'last_activity', label: 'Last Activity' },
-            ]}
-          />
-        </div>
+      {!isManager && (
+        <div className="grid grid-2">
+          <div className="card">
+            <h2>Import &amp; Stale Source Health</h2>
+            {lastImport ? (
+              <div style={{ marginBottom: 12, fontSize: 13 }}>
+                <strong>Last Import:</strong> {String(lastImport.job_id)} ({String(lastImport.detected_format)}) —{' '}
+                <StatusBadge status={String(lastImport.status)} /> · {String(lastImport.completed_at)}
+              </div>
+            ) : (
+              <p className="muted">No import runs recorded yet.</p>
+            )}
+            <DataTable
+              rows={staleSources}
+              storageKey="stale_sources"
+              columns={[
+                { key: 'source_id', label: 'Source' },
+                { key: 'name', label: 'Scanner' },
+                { key: 'days_stale', label: 'Days Stale' },
+                { key: 'last_activity', label: 'Last Activity' },
+              ]}
+            />
+          </div>
 
-        <div className="card">
-          <h2>Connector Health</h2>
-          <DataTable
-            rows={connectors}
-            storageKey="conn_health"
-            columns={[
-              { key: 'connector_id', label: 'Connector' },
-              { key: 'connector_type', label: 'Type' },
-              { key: 'last_status', label: 'Status', render: (r) => <StatusBadge status={String(r.last_status || 'READY')} /> },
-              { key: 'last_run_at', label: 'Last Run' },
-            ]}
-          />
+          <div className="card">
+            <h2>Connector Health</h2>
+            <DataTable
+              rows={connectors}
+              storageKey="conn_health"
+              columns={[
+                { key: 'connector_id', label: 'Connector' },
+                { key: 'connector_type', label: 'Type' },
+                { key: 'last_status', label: 'Status', render: (r) => <StatusBadge status={String(r.last_status || 'READY')} /> },
+                { key: 'last_run_at', label: 'Last Run' },
+              ]}
+            />
+          </div>
         </div>
-      </div>
+      )}
     </>
   );
 }
