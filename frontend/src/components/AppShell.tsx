@@ -35,13 +35,16 @@ export function AppShell() {
     }
     simCancelRef.current = false;
     setSimActive(true);
-    const today = new Date().toISOString().slice(0, 10);
-    const stamp = String(Date.now()).slice(-4);
-    for (let i = 0; i < DEMO_STREAM_CVES.length; i++) {
-      if (simCancelRef.current) break;
-      const item = DEMO_STREAM_CVES[i];
-      const cveId = `CVE-2026-${stamp}${i + 1}`;
-      setSimStatus(`Streaming ${i + 1}/${DEMO_STREAM_CVES.length}: ${cveId} on ${item.asset} (CVSS ${item.cvss_score})...`);
+    const endTime = Date.now() + 2 * 60 * 1000;
+    let count = 0;
+    while (Date.now() < endTime && !simCancelRef.current) {
+      const item = DEMO_STREAM_CVES[count % DEMO_STREAM_CVES.length];
+      count++;
+      const today = new Date().toISOString().slice(0, 10);
+      const stamp = String(Date.now()).slice(-5);
+      const cveId = `CVE-2026-${stamp}`;
+      const secsLeft = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
+      setSimStatus(`Live Stream #${count} (${secsLeft}s left): Ingesting ${cveId} on ${item.asset} (CVSS ${item.cvss_score})...`);
       try {
         await api.uploadScan([{ ...item, cve_id: cveId, first_seen: today }]);
         qc.invalidateQueries({ queryKey: ['findings'] });
@@ -52,16 +55,19 @@ export function AppShell() {
         qc.invalidateQueries({ queryKey: ['sla-forecast'] });
         qc.invalidateQueries({ queryKey: ['team-metrics'] });
         qc.invalidateQueries({ queryKey: ['attack-paths-graph'] });
-        setSimStatus(`Ingested & prioritized ${i + 1}/${DEMO_STREAM_CVES.length}: ${cveId} on ${item.asset}`);
+        setSimStatus(`Live Stream #${count} (${secsLeft}s left): Ingested & scored ${cveId} on ${item.asset}`);
       } catch (err) {
         setSimStatus(`Stream error on ${cveId}: ${err instanceof Error ? err.message : 'failed'}`);
         break;
       }
-      if (i < DEMO_STREAM_CVES.length - 1 && !simCancelRef.current) {
-        await new Promise((r) => setTimeout(r, 1500));
+      if (Date.now() < endTime && !simCancelRef.current) {
+        await new Promise((r) => setTimeout(r, 4000));
       }
     }
     setSimActive(false);
+    if (!simCancelRef.current) {
+      setSimStatus(`Live stream finished (${count} CVEs ingested over 2 mins).`);
+    }
   };
 
   useEffect(() => {

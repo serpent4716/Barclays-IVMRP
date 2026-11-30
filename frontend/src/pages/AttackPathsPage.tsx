@@ -41,6 +41,8 @@ export function AttackPathsPage() {
   const activePath = selectedPathIdx !== null && paths[selectedPathIdx] ? paths[selectedPathIdx] : null;
 
   const { rfNodes, rfEdges } = useMemo(() => {
+    const topChoke = chokes[0] || null;
+    const topChokeName = topChoke ? String(topChoke.asset_name || '') : '';
     const activeNodeIds = new Set<string>(activePath ? activePath.path : []);
     const activeEdgeMap = new Map<string, HopDetail>();
     if (activePath) {
@@ -54,21 +56,25 @@ export function AttackPathsPage() {
     const colCounts = [0, 0, 0];
     const nodes: Node[] = rawNodes.map((n) => {
       const id = String(n.id);
+      const name = String(n.name);
+      const isTopChoke = Boolean(topChokeName && name === topChokeName);
       const col = n.crown_jewel ? 2 : n.internet_exposed ? 0 : 1;
       const row = colCounts[col]++;
-      const isFocus = !activePath || activeNodeIds.has(id);
-      const roleLabel = n.crown_jewel ? 'Crown Jewel' : n.internet_exposed ? 'Ingress' : 'Pivot';
+      const isFocus = !activePath || activeNodeIds.has(id) || isTopChoke;
+      const roleLabel = isTopChoke ? 'TOP CHOKE POINT' : n.crown_jewel ? 'Crown Jewel' : n.internet_exposed ? 'Ingress' : 'Pivot';
+      const vulnsCount = Number(n.vulns_count ?? 0);
 
       return {
         id,
         position: { x: 40 + col * 340, y: 30 + row * 105 },
         data: {
-          label: `${roleLabel}: ${String(n.name)} (${String(n.max_risk)}/100)`,
+          label: `${roleLabel}: ${name} (${String(n.max_risk)}/100 · ${vulnsCount} vulns${isTopChoke && topChoke ? ` · cuts ${String(topChoke.paths_cut)} paths` : ''})`,
         },
         style: {
-          width: 230,
-          background: n.crown_jewel ? '#fef2f2' : n.internet_exposed ? '#eff6ff' : '#fffbeb',
-          border: `${isFocus ? 2.5 : 1.5}px solid ${n.crown_jewel ? '#dc2626' : n.internet_exposed ? '#2563eb' : '#d97706'}`,
+          width: 245,
+          background: isTopChoke ? '#f5f3ff' : n.crown_jewel ? '#fef2f2' : n.internet_exposed ? '#eff6ff' : '#fffbeb',
+          border: `${isTopChoke ? 3 : isFocus ? 2.5 : 1.5}px solid ${isTopChoke ? '#8b5cf6' : n.crown_jewel ? '#dc2626' : n.internet_exposed ? '#2563eb' : '#d97706'}`,
+          boxShadow: isTopChoke ? '0 0 0 4px rgba(139, 92, 246, 0.25)' : undefined,
           borderRadius: 10,
           fontSize: 12,
           fontWeight: isFocus ? 600 : 400,
@@ -114,7 +120,7 @@ export function AttackPathsPage() {
     });
 
     return { rfNodes: nodes, rfEdges: edges };
-  }, [rawNodes, rawEdges, activePath]);
+  }, [rawNodes, rawEdges, activePath, chokes]);
 
   if (graphQ.isLoading) return <div className="card">Computing NetworkX &amp; ARBAC attack paths...</div>;
   if (graphQ.error || !graphQ.data) {
