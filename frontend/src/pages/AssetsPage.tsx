@@ -19,17 +19,17 @@ export function AssetsPage() {
 
   const addAssetMut = useMutation({
     mutationFn: () => api.addAsset({ asset_id: assetId, name, business_unit: bu, asset_type: 'server', business_service: 'Core', owner: 'ops', criticality: 'high' }),
-    onSuccess: () => { setAssetId(''); setName(''); qc.invalidateQueries({ queryKey: ['assets'] }); },
+    onSuccess: () => { setAssetId(''); setName(''); qc.invalidateQueries({ queryKey: ['assets'] }); qc.invalidateQueries({ queryKey: ['attack-paths-graph'] }); },
   });
 
   const delAssetMut = useMutation({
     mutationFn: (id: string) => api.deleteAsset(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['assets'] }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['assets'] }); qc.invalidateQueries({ queryKey: ['attack-paths-graph'] }); },
   });
 
   const addRelMut = useMutation({
     mutationFn: () => api.addRelationship({ source_asset_id: src, target_asset_id: dst, edge_type: edgeType }),
-    onSuccess: () => { setSrc(''); setDst(''); qc.invalidateQueries({ queryKey: ['relationships'] }); },
+    onSuccess: () => { setSrc(''); setDst(''); qc.invalidateQueries({ queryKey: ['relationships'] }); qc.invalidateQueries({ queryKey: ['attack-paths-graph'] }); },
   });
 
   if (assetsQ.isLoading) return <div className="card">Loading assets...</div>;

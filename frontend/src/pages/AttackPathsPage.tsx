@@ -29,7 +29,9 @@ export function AttackPathsPage() {
   const [selectedInfo, setSelectedInfo] = useState<string>('');
   const [selectedPathIdx, setSelectedPathIdx] = useState<number | null>(null);
   const [whatIfActive, setWhatIfActive] = useState(false);
+  const [showVulnNodes, setShowVulnNodes] = useState(true);
   const graphQ = useQuery({ queryKey: ['attack-paths-graph'], queryFn: api.getAttackPathsGraph });
+  const findingsQ = useQuery({ queryKey: ['findings'], queryFn: api.getFindings });
   const whatIfMut = useMutation({
     mutationFn: (fids: string[]) => api.whatIf(fids),
     onSuccess: () => setWhatIfActive(true),
@@ -41,6 +43,7 @@ export function AttackPathsPage() {
   const paths = (d.paths as AttackPathItem[]) || [];
   const chokes = (d.choke_points as Array<Record<string, unknown>>) || [];
   const arbac = (d.arbac_patterns as Array<Record<string, unknown>>) || [];
+  const findings = findingsQ.data || [];
 
   const activePath = selectedPathIdx !== null && paths[selectedPathIdx] ? paths[selectedPathIdx] : null;
 
@@ -188,8 +191,57 @@ export function AttackPathsPage() {
       };
     });
 
-    return { rfNodes: nodes, rfEdges: edges };
-  }, [rawNodes, rawEdges, activePath, chokes, paths, whatIfActive]);
+    // Attach dynamic vulnerability nodes for active/newly ingested findings
+    const vulnNodes: Node[] = [];
+    const vulnEdges: Edge[] = [];
+    if (showVulnNodes && findings.length > 0) {
+      const seenPerAsset: Record<string, number> = {};
+      const sortedFindings = [...findings]
+        .filter((f) => f.status !== 'CLOSED' && f.status !== 'VERIFIED')
+        .sort((a, b) => (b.cve_id.startsWith('CVE-2026-') ? 1 : 0) - (a.cve_id.startsWith('CVE-2026-') ? 1 : 0) || b.risk_score - a.risk_score);
+
+      let vRow = 0;
+      for (const f of sortedFindings) {
+        const assetNode = nodes.find((n) => n.id === f.asset_id);
+        if (!assetNode) continue;
+        const cnt = seenPerAsset[f.asset_id] || 0;
+        if (cnt >= 1 && !f.cve_id.startsWith('CVE-2026-')) continue;
+        if (vulnNodes.length >= 10) break;
+        seenPerAsset[f.asset_id] = cnt + 1;
+
+        const vid = `vuln-${f.finding_id}`;
+        const isLiveNew = f.cve_id.startsWith('CVE-2026-');
+        vulnNodes.push({
+          id: vid,
+          sourcePosition: Position.Right,
+          targetPosition: Position.Left,
+          position: { x: -260, y: 20 + vRow * 74 },
+          data: { label: `${f.cve_id} (${f.risk_score}/100 · ${f.urgency})` },
+          style: {
+            width: 220,
+            background: isLiveNew ? '#fef2f2' : '#f8fafc',
+            border: `2px solid ${isLiveNew ? '#ef4444' : '#64748b'}`,
+            borderRadius: 8,
+            fontSize: 11,
+            fontWeight: 600,
+            color: '#0f172a',
+            padding: '6px 8px',
+          },
+        });
+        vulnEdges.push({
+          id: `ve-${f.finding_id}`,
+          source: vid,
+          target: f.asset_id,
+          animated: isLiveNew,
+          markerEnd: { type: MarkerType.ArrowClosed, color: isLiveNew ? '#ef4444' : '#94a3b8' },
+          style: { stroke: isLiveNew ? '#ef4444' : '#94a3b8', strokeWidth: isLiveNew ? 2 : 1.2, strokeDasharray: '4 3' },
+        });
+        vRow++;
+      }
+    }
+
+    return { rfNodes: [...vulnNodes, ...nodes], rfEdges: [...vulnEdges, ...edges] };
+  }, [rawNodes, rawEdges, activePath, chokes, paths, whatIfActive, showVulnNodes, findings]);
 
   if (graphQ.isLoading) return <div className="card">Computing NetworkX &amp; ARBAC attack paths...</div>;
   if (graphQ.error || !graphQ.data) {
@@ -208,11 +260,18 @@ export function AttackPathsPage() {
           <button
             type="button"
             className="btn"
-            onClick={() => graphQ.refetch()}
-            disabled={graphQ.isFetching}
+            onClick={() => { graphQ.refetch(); findingsQ.refetch(); }}
+            disabled={graphQ.isFetching || findingsQ.isFetching}
           >
             <RefreshCw size={14} />
             {graphQ.isFetching ? 'Refreshing...' : 'Refresh Graph'}
+          </button>
+          <button
+            type="button"
+            className={`btn ${showVulnNodes ? 'btn-primary' : ''}`}
+            onClick={() => setShowVulnNodes((v) => !v)}
+          >
+            {showVulnNodes ? 'Hide Vuln Nodes' : 'Show Vuln Nodes'}
           </button>
           <button
             type="button"
