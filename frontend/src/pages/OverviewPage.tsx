@@ -29,9 +29,9 @@ export function OverviewPage() {
   const importsMeta = (health.imports as Record<string, unknown>) || {};
   const lastImport = (importsMeta.last_run as Record<string, unknown>) || null;
 
-  const forecasts = (forecastQ.data?.forecasts as Array<Record<string, unknown>>) || [];
-  const forecastDist = countBy(forecasts, 'breach_likelihood', 'LOW');
-  const teamMetrics = ((teamsQ.data?.teams as Array<Record<string, unknown>>) || []);
+  const forecasts = (forecastQ.data?.forecast as Array<Record<string, unknown>>) || [];
+  const forecastDist = countBy(forecasts, 'forecast_tier', 'LOW');
+  const teamWorkload = (teamsQ.data?.workload as Array<Record<string, unknown>>) || [];
 
   const urgencyDist = countBy(awaiting, 'urgency', 'UNKNOWN');
   const teamDist = countBy(awaiting, 'fix_team', 'unassigned');
@@ -162,21 +162,27 @@ export function OverviewPage() {
             </div>
 
             <div className="card">
-              <h2>Team Average Age (Days)</h2>
+              <h2>Team Open vs Emergency Workload</h2>
               <div style={{ maxHeight: 220 }}>
                 <Bar
                   data={{
-                    labels: teamMetrics.map((t) => String(t.team || t.fix_team || 'team')),
+                    labels: teamWorkload.map((t) => String(t.team || 'team')),
                     datasets: [
                       {
-                        label: 'Avg Age (Days)',
-                        data: teamMetrics.map((t) => Number(t.avg_age_days || 0)),
+                        label: 'Open',
+                        data: teamWorkload.map((t) => Number(t.open || 0)),
                         backgroundColor: '#3b82f6',
+                        borderRadius: 6,
+                      },
+                      {
+                        label: 'Emergency',
+                        data: teamWorkload.map((t) => Number(t.emergency || 0)),
+                        backgroundColor: '#ef4444',
                         borderRadius: 6,
                       },
                     ],
                   }}
-                  options={{ maintainAspectRatio: false, plugins: { legend: { display: false } } }}
+                  options={{ maintainAspectRatio: false }}
                 />
               </div>
             </div>

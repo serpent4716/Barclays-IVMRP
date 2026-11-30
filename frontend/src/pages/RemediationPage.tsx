@@ -177,12 +177,12 @@ export function RemediationPage() {
         <div className="card">
           <h2>SLA Breach Likelihood Forecast</h2>
           <DataTable
-            rows={(forecastQ.data?.forecasts || []) as Array<Record<string, unknown>>}
+            rows={(forecastQ.data?.forecast || []) as Array<Record<string, unknown>>}
             storageKey="sla_forecast_tbl"
             columns={[
               { key: 'task_id', label: 'Task' },
               { key: 'fix_team', label: 'Team' },
-              { key: 'breach_likelihood', label: 'Likelihood', render: (r) => <UrgencyBadge urgency={String(r.breach_likelihood || 'LOW')} /> },
+              { key: 'forecast_tier', label: 'Likelihood', render: (r) => <UrgencyBadge urgency={String(r.forecast_tier || 'LOW')} /> },
               { key: 'days_remaining', label: 'Days Left' },
             ]}
           />

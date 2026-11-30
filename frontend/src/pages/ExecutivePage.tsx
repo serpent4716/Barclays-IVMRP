@@ -69,26 +69,32 @@ export function ExecutivePage() {
       </div>
 
       <div className="bento-12">
-        <div className="card col-4">
+        <div className="card col-6">
           <h2>Risk Trend Over Time</h2>
-          <Line
-            data={{
-              labels: trend.map((s) => `${s.snapshot_date}${s.is_synthetic ? ' (synthetic)' : ''}`),
-              datasets: [
-                { label: 'Total Risk', data: trend.map((s) => Number(s.total_risk)), borderColor: '#10B981', tension: 0.25 },
-                { label: 'Exposed Risk', data: trend.map((s) => Number(s.exposed_risk)), borderColor: '#FB7185', tension: 0.25 },
-              ],
-            }}
-          />
+          <div style={{ height: 240, width: '100%' }}>
+            <Line
+              data={{
+                labels: trend.map((s) => `${s.snapshot_date}${s.is_synthetic ? ' (synthetic)' : ''}`),
+                datasets: [
+                  { label: 'Total Risk', data: trend.map((s) => Number(s.total_risk)), borderColor: '#10B981', tension: 0.25 },
+                  { label: 'Exposed Risk', data: trend.map((s) => Number(s.exposed_risk)), borderColor: '#FB7185', tension: 0.25 },
+                ],
+              }}
+              options={{ maintainAspectRatio: false, responsive: true }}
+            />
+          </div>
         </div>
-        <div className="card col-8">
+        <div className="card col-6">
           <h2>Business-Service Heatmap</h2>
-          <Bar
-            data={{
-              labels: services.slice(0, 6).map((s) => String(s.business_service)),
-              datasets: [{ label: 'Total Risk', data: services.slice(0, 6).map((s) => Number(s.total_risk)), backgroundColor: '#10B981' }],
-            }}
-          />
+          <div style={{ height: 240, width: '100%' }}>
+            <Bar
+              data={{
+                labels: services.slice(0, 6).map((s) => String(s.business_service)),
+                datasets: [{ label: 'Total Risk', data: services.slice(0, 6).map((s) => Number(s.total_risk)), backgroundColor: '#10B981' }],
+              }}
+              options={{ maintainAspectRatio: false, responsive: true }}
+            />
+          </div>
         </div>
       </div>
 

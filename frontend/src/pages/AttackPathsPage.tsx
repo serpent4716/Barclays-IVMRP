@@ -204,32 +204,10 @@ export function AttackPathsPage() {
 
       {selectedInfo && <div className="card"><strong>Selected:</strong> {selectedInfo}</div>}
 
-      {paths.length > 0 && (
-        <div className="card">
-          <h2>Top Attack Paths by Risk Score</h2>
-          <div style={{ maxHeight: 200 }}>
-            <Bar
-              data={{
-                labels: paths.slice(0, 6).map((p) => p.names.join(' -> ')),
-                datasets: [
-                  {
-                    label: 'Path Risk',
-                    data: paths.slice(0, 6).map((p) => p.path_risk),
-                    backgroundColor: '#ef4444',
-                    borderRadius: 6,
-                  },
-                ],
-              }}
-              options={{ maintainAspectRatio: false, indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { max: 100 } } }}
-            />
-          </div>
-        </div>
-      )}
-
       {chokes.length > 0 && (
         <div className="card">
-          <div className="row-gap" style={{ justifyContent: 'space-between' }}>
-            <h2>Choke Points (Highest-Impact Fixes)</h2>
+          <div className="row-gap" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+            <h2>Top Choke-Point Vulnerabilities (Blocking Most Crown-Jewel Paths)</h2>
             <button
               type="button"
               className="btn btn-primary"
@@ -243,13 +221,29 @@ export function AttackPathsPage() {
               Simulation: Eliminates {String(whatIfMut.data.paths_eliminated)} path(s) ({String(whatIfMut.data.before_count)} -&gt; {String(whatIfMut.data.after_count)})
             </p>
           )}
+          <div style={{ height: 190, marginBottom: 14 }}>
+            <Bar
+              data={{
+                labels: chokes.slice(0, 6).map((c) => `${String(c.cve_id || c.asset_name)} (${String(c.asset_name)})`),
+                datasets: [
+                  {
+                    label: 'Crown-Jewel Paths Blocked',
+                    data: chokes.slice(0, 6).map((c) => Number(c.paths_cut || 0)),
+                    backgroundColor: '#10b981',
+                    borderRadius: 6,
+                  },
+                ],
+              }}
+              options={{ maintainAspectRatio: false, indexAxis: 'y', plugins: { legend: { display: false } } }}
+            />
+          </div>
           <DataTable
             rows={chokes}
             storageKey="choke_tbl"
             columns={[
               { key: 'asset_name', label: 'Asset' },
-              { key: 'cve_id', label: 'Enabling Finding' },
-              { key: 'paths_cut', label: 'Paths Cut' },
+              { key: 'cve_id', label: 'Enabling Vulnerability' },
+              { key: 'paths_cut', label: 'Crown-Jewel Paths Blocked' },
               { key: 'recommendation', label: 'Recommendation' },
             ]}
           />
