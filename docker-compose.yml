@@ -36,7 +36,7 @@ services:
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
       - OLLAMA_HOST=${OLLAMA_HOST:-http://localhost:11434}
       - OLLAMA_MODEL=${OLLAMA_MODEL:-deepseek-coder:latest}
-      - DEMO_TODAY=${DEMO_TODAY:-2026-11-11}
+      - DEMO_TODAY=${DEMO_TODAY:-2026-12-01}
     restart: unless-stopped
 
 volumes:

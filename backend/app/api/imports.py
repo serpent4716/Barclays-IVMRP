@@ -68,6 +68,17 @@ def upload_scans():
                 or any(k in r for k in ('Secret', 'secret', 'secret_value', 'Raw', 'raw'))
             ):
                 r = sanitize_secret_record(r)
+            if isinstance(r, dict) and r.get('cve_id') and (r.get('cvss_score') is not None or r.get('title')):
+                upsert_intel_vulnerability(
+                    conn,
+                    cve_id=str(r['cve_id']).strip(),
+                    title=str(r.get('title') or r['cve_id']),
+                    cvss_score=float(r.get('cvss_score') if r.get('cvss_score') is not None else 7.5),
+                    cwe=str(r.get('cwe') or 'CWE-Other'),
+                    category=str(r.get('category') or 'web-app'),
+                    real_cve=True,
+                    pending_enrichment=False,
+                )
             add_source_record(conn, source_id, source_name, source_type, r)
     finally:
         conn.close()

@@ -210,11 +210,19 @@ export function AttackPathsPage() {
             className={`btn ${selectedPathIdx === null ? 'btn-primary' : ''}`}
             onClick={() => setSelectedPathIdx(null)}
           >
-            Show All Paths ({paths.length})
+            All &amp; Choke-Point Paths ({paths.length})
           </button>
-          {paths.length > 0 && selectedPathIdx === null && (
-            <button type="button" className="btn btn-primary" onClick={() => setSelectedPathIdx(0)}>
-              Isolate Top Path
+          {paths.length > 0 && (
+            <button
+              type="button"
+              className={`btn ${selectedPathIdx !== null ? 'btn-primary' : ''}`}
+              onClick={() => {
+                const topChokeName = chokes[0] ? String(chokes[0].asset_name || '') : '';
+                const chokeIdx = topChokeName ? paths.findIndex((p) => p.names.includes(topChokeName)) : 0;
+                setSelectedPathIdx(chokeIdx >= 0 ? chokeIdx : 0);
+              }}
+            >
+              Isolate Top Choke Path
             </button>
           )}
         </div>
