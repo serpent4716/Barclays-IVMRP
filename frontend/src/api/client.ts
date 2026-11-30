@@ -144,10 +144,10 @@ export async function apiFetch<T = unknown>(path: string, init: RequestInit = {}
 }
 
 export const api = {
-  login: (username: string, password: string) =>
+  login: (username: string, password: string, role?: string, team?: string) =>
     apiFetch<{ token: string; user: User }>('/api/login', {
       method: 'POST',
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ username, password, role, team }),
     }),
   signup: (username: string, password: string, full_name?: string, role?: string, team?: string) =>
     apiFetch<{ token: string; user: User }>('/api/signup', {

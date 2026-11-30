@@ -37,6 +37,13 @@ def login():
     finally:
         session.close()
 
+    requested_role = (b.get('role') or '').strip().lower()
+    requested_team = (b.get('team') or '').strip()
+    if requested_role and user['role'] != requested_role:
+        return jsonify(error=f"User '{u_name}' does not have role '{requested_role}'"), 403
+    if requested_team and user['role'] == 'owner' and user.get('team') != requested_team:
+        return jsonify(error=f"User '{u_name}' belongs to '{user.get('team')}', not '{requested_team}'"), 403
+
     token = create_token(user)
     audit_event('login', user['username'])
     return jsonify(

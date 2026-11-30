@@ -165,6 +165,13 @@ def seed_default_users(session):
         ('USR-0004', 'owner', 'owner123' if demo else secrets.token_urlsafe(18), 'owner', 'backend-dev-team', 'Backend Team Lead', 'owner@example.com'),
         ('USR-0005', 'executive', 'executive123' if demo else secrets.token_urlsafe(18), 'executive', None, 'Chief Information Security Officer', 'ciso@example.com'),
         ('USR-0006', 'auditor', 'auditor123' if demo else secrets.token_urlsafe(18), 'auditor', None, 'External Compliance Auditor', 'auditor@example.com'),
+        ('USR-0007', 'frontend-team', 'frontend-team123' if demo else secrets.token_urlsafe(18), 'owner', 'frontend-team', 'Frontend Team Lead', 'frontend-team@example.com'),
+        ('USR-0008', 'infra-ops-team', 'infra-ops-team123' if demo else secrets.token_urlsafe(18), 'owner', 'infra-ops-team', 'Infra Ops Team Lead', 'infra-ops-team@example.com'),
+        ('USR-0009', 'cloud-ops-team', 'cloud-ops-team123' if demo else secrets.token_urlsafe(18), 'owner', 'cloud-ops-team', 'Cloud Ops Team Lead', 'cloud-ops-team@example.com'),
+        ('USR-0010', 'platform-team', 'platform-team123' if demo else secrets.token_urlsafe(18), 'owner', 'platform-team', 'Platform Team Lead', 'platform-team@example.com'),
+        ('USR-0011', 'dba-team', 'dba-team123' if demo else secrets.token_urlsafe(18), 'owner', 'dba-team', 'DBA Team Lead', 'dba-team@example.com'),
+        ('USR-0012', 'iam-ops-team', 'iam-ops-team123' if demo else secrets.token_urlsafe(18), 'owner', 'iam-ops-team', 'IAM Ops Team Lead', 'iam-ops-team@example.com'),
+        ('USR-0013', 'security-triage-team', 'security-triage-team123' if demo else secrets.token_urlsafe(18), 'owner', 'security-triage-team', 'Security Triage Lead', 'security-triage-team@example.com'),
     ]
     for uid, u, p, r, tm, name, email in default_users:
         stmt = pg_insert(User).values(

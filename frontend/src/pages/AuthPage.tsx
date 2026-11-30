@@ -31,7 +31,7 @@ export function AuthPage() {
     setBusy(true);
     try {
       const user = mode === 'login'
-        ? await login(username, password)
+        ? await login(username, password, role, role === 'owner' ? team : undefined)
         : await signup(username, password, fullName, role, role === 'owner' ? team : undefined);
       nav(defaultPathForRole(user.role), { replace: true });
     } catch (err) {
@@ -136,7 +136,19 @@ export function AuthPage() {
             {role === 'owner' && (
               <label style={{ display: 'block' }}>
                 <span className="muted" style={{ display: 'block', marginBottom: 4 }}>Remediation Team</span>
-                <select className="select" value={team} onChange={(e) => setTeam(e.target.value)}>
+                <select
+                  className="select"
+                  value={team}
+                  onChange={(e) => {
+                    const nextTeam = e.target.value;
+                    setTeam(nextTeam);
+                    if (mode === 'login') {
+                      const demoUser = nextTeam === 'backend-dev-team' ? 'owner' : nextTeam;
+                      setUsername(demoUser);
+                      setPassword(`${demoUser}123`);
+                    }
+                  }}
+                >
                   {TEAM_OPTIONS.map((t) => (
                     <option key={t} value={t}>
                       {t}
