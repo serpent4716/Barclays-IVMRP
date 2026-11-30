@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
-import { ReactFlow, Background, Controls, Node, Edge, MarkerType } from '@xyflow/react';
+import { ReactFlow, Background, Controls, Node, Edge, MarkerType, Position } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { ArrowRight } from 'lucide-react';
 import { api } from '../api/client';
@@ -27,9 +27,13 @@ interface AttackPathItem extends Record<string, unknown> {
 
 export function AttackPathsPage() {
   const [selectedInfo, setSelectedInfo] = useState<string>('');
-  const [selectedPathIdx, setSelectedPathIdx] = useState<number | null>(0);
+  const [selectedPathIdx, setSelectedPathIdx] = useState<number | null>(null);
+  const [whatIfActive, setWhatIfActive] = useState(false);
   const graphQ = useQuery({ queryKey: ['attack-paths-graph'], queryFn: api.getAttackPathsGraph });
-  const whatIfMut = useMutation({ mutationFn: (fids: string[]) => api.whatIf(fids) });
+  const whatIfMut = useMutation({
+    mutationFn: (fids: string[]) => api.whatIf(fids),
+    onSuccess: () => setWhatIfActive(true),
+  });
 
   const d = graphQ.data || {};
   const rawNodes = (d.nodes as Array<Record<string, unknown>>) || [];
@@ -43,6 +47,20 @@ export function AttackPathsPage() {
   const { rfNodes, rfEdges } = useMemo(() => {
     const topChoke = chokes[0] || null;
     const topChokeName = topChoke ? String(topChoke.asset_name || '') : '';
+    const topChokeNode = rawNodes.find((n) => String(n.name) === topChokeName);
+    const topChokeId = topChokeNode ? String(topChokeNode.id) : '';
+
+    // All paths opened up by the top choke point
+    const chokePaths = topChokeId ? paths.filter((p) => p.path.includes(topChokeId)) : [];
+    const chokeNodeIds = new Set<string>();
+    const chokeEdgeKeys = new Set<string>();
+    for (const p of chokePaths) {
+      for (const nid of p.path) chokeNodeIds.add(nid);
+      for (let i = 0; i < p.path.length - 1; i++) {
+        chokeEdgeKeys.add(`${p.path[i]}->${p.path[i + 1]}`);
+      }
+    }
+
     const activeNodeIds = new Set<string>(activePath ? activePath.path : []);
     const activeEdgeMap = new Map<string, HopDetail>();
     if (activePath) {
@@ -60,21 +78,58 @@ export function AttackPathsPage() {
       const isTopChoke = Boolean(topChokeName && name === topChokeName);
       const col = n.crown_jewel ? 2 : n.internet_exposed ? 0 : 1;
       const row = colCounts[col]++;
-      const isFocus = !activePath || activeNodeIds.has(id) || isTopChoke;
-      const roleLabel = isTopChoke ? 'TOP CHOKE POINT' : n.crown_jewel ? 'Crown Jewel' : n.internet_exposed ? 'Ingress' : 'Pivot';
+      const inChokePaths = chokeNodeIds.has(id);
+      const isFocus = activePath ? activeNodeIds.has(id) || isTopChoke : true;
+      const roleLabel = isTopChoke
+        ? whatIfActive
+          ? 'FIXED CHOKE POINT'
+          : 'TOP CHOKE POINT'
+        : n.crown_jewel
+          ? 'Crown Jewel'
+          : n.internet_exposed
+            ? 'Ingress'
+            : 'Pivot';
       const vulnsCount = Number(n.vulns_count ?? 0);
+
+      const borderColor = isTopChoke
+        ? whatIfActive
+          ? '#10b981'
+          : '#8b5cf6'
+        : inChokePaths && !activePath
+          ? '#8b5cf6'
+          : n.crown_jewel
+            ? '#dc2626'
+            : n.internet_exposed
+              ? '#2563eb'
+              : '#d97706';
+
+      const bgColor = isTopChoke
+        ? whatIfActive
+          ? '#ecfdf5'
+          : '#f5f3ff'
+        : n.crown_jewel
+          ? '#fef2f2'
+          : n.internet_exposed
+            ? '#eff6ff'
+            : '#fffbeb';
 
       return {
         id,
+        sourcePosition: Position.Right,
+        targetPosition: Position.Left,
         position: { x: 40 + col * 340, y: 30 + row * 105 },
         data: {
           label: `${roleLabel}: ${name} (${String(n.max_risk)}/100 · ${vulnsCount} vulns${isTopChoke && topChoke ? ` · cuts ${String(topChoke.paths_cut)} paths` : ''})`,
         },
         style: {
           width: 245,
-          background: isTopChoke ? '#f5f3ff' : n.crown_jewel ? '#fef2f2' : n.internet_exposed ? '#eff6ff' : '#fffbeb',
-          border: `${isTopChoke ? 3 : isFocus ? 2.5 : 1.5}px solid ${isTopChoke ? '#8b5cf6' : n.crown_jewel ? '#dc2626' : n.internet_exposed ? '#2563eb' : '#d97706'}`,
-          boxShadow: isTopChoke ? '0 0 0 4px rgba(139, 92, 246, 0.25)' : undefined,
+          background: bgColor,
+          border: `${isTopChoke ? 3 : isFocus ? 2 : 1.5}px solid ${borderColor}`,
+          boxShadow: isTopChoke
+            ? whatIfActive
+              ? '0 0 0 4px rgba(16, 185, 129, 0.25)'
+              : '0 0 0 4px rgba(139, 92, 246, 0.25)'
+            : undefined,
           borderRadius: 10,
           fontSize: 12,
           fontWeight: isFocus ? 600 : 400,
@@ -90,37 +145,51 @@ export function AttackPathsPage() {
       const dst = String(e.target);
       const key = `${src}->${dst}`;
       const hop = activeEdgeMap.get(key);
-      const isSelectedEdge = activePath ? Boolean(hop) : Boolean(e.on_attack_path);
-      const edgeLabel = hop?.enabling_cve
-        ? `${hop.enabling_cve}`
-        : activePath
-          ? ''
-          : String(e.edge_type || '');
+      const isChokeEdge = chokeEdgeKeys.has(key);
+      const isClosedByWhatIf = whatIfActive && isChokeEdge;
+      const isSelectedEdge = activePath ? Boolean(hop) : isChokeEdge || Boolean(e.on_attack_path);
+
+      const strokeColor = isClosedByWhatIf
+        ? '#10b981'
+        : activePath && hop
+          ? '#ef4444'
+          : isChokeEdge
+            ? '#8b5cf6'
+            : e.on_attack_path
+              ? '#ef4444'
+              : '#64748b';
+
+      const edgeLabel = isClosedByWhatIf
+        ? 'CLOSED'
+        : hop?.enabling_cve
+          ? `${hop.enabling_cve}`
+          : '';
 
       return {
         id: `e-${idx}`,
         source: src,
         target: dst,
         label: edgeLabel,
-        animated: isSelectedEdge,
+        animated: isSelectedEdge && !isClosedByWhatIf,
         markerEnd: {
           type: MarkerType.ArrowClosed,
-          color: isSelectedEdge ? '#ef4444' : '#64748b',
+          color: strokeColor,
         },
         labelStyle: { fill: '#f8fafc', fontWeight: 600, fontSize: 11 },
-        labelBgStyle: { fill: '#dc2626', fillOpacity: 0.9 },
+        labelBgStyle: { fill: isClosedByWhatIf ? '#059669' : '#dc2626', fillOpacity: 0.9 },
         labelBgPadding: [6, 3],
         labelBgBorderRadius: 4,
         style: {
-          stroke: isSelectedEdge ? '#ef4444' : '#64748b',
-          strokeWidth: isSelectedEdge ? 3 : 1.2,
-          opacity: activePath ? (isSelectedEdge ? 1 : 0.14) : 0.75,
+          stroke: strokeColor,
+          strokeWidth: isSelectedEdge ? 2.5 : 1.2,
+          strokeDasharray: isClosedByWhatIf ? '6 4' : undefined,
+          opacity: activePath ? (hop ? 1 : 0.14) : isSelectedEdge ? 0.95 : 0.35,
         },
       };
     });
 
     return { rfNodes: nodes, rfEdges: edges };
-  }, [rawNodes, rawEdges, activePath, chokes]);
+  }, [rawNodes, rawEdges, activePath, chokes, paths, whatIfActive]);
 
   if (graphQ.isLoading) return <div className="card">Computing NetworkX &amp; ARBAC attack paths...</div>;
   if (graphQ.error || !graphQ.data) {
@@ -214,13 +283,20 @@ export function AttackPathsPage() {
         <div className="card">
           <div className="row-gap" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
             <h2>Top Choke-Point Vulnerabilities (Blocking Most Crown-Jewel Paths)</h2>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => whatIfMut.mutate((chokes[0].enabling_finding_ids as string[]) || [])}
-            >
-              What-If: Fix Top Choke Point
-            </button>
+            <div className="row-gap">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => whatIfMut.mutate((chokes[0].enabling_finding_ids as string[]) || [])}
+              >
+                What-If: Fix Top Choke Point
+              </button>
+              {whatIfActive && (
+                <button type="button" className="btn" onClick={() => setWhatIfActive(false)}>
+                  Reset What-If
+                </button>
+              )}
+            </div>
           </div>
           {whatIfMut.data && (
             <p className="badge badge-ok" style={{ display: 'inline-block', marginBottom: 10 }}>
