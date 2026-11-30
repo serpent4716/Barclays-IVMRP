@@ -4,6 +4,8 @@ import { api, RiskException } from '../api/client';
 import { DataTable } from '../components/DataTable';
 import { StatusBadge } from '../components/Badges';
 import { ErrorState } from '../components/States';
+import { DetailDrawer } from '../components/DetailDrawer';
+import { Doughnut, PALETTE, countBy } from '../components/Charts';
 
 export function ExceptionsPage() {
   const qc = useQueryClient();
@@ -16,6 +18,12 @@ export function ExceptionsPage() {
   const [residualRisk, setResidualRisk] = useState('MEDIUM');
   const [days, setDays] = useState(30);
   const [errMsg, setErrMsg] = useState('');
+  const [reviewPack, setReviewPack] = useState<{ eid: string; data: Record<string, unknown> } | null>(null);
+
+  const reviewMut = useMutation({
+    mutationFn: (eid: string) => api.getExceptionReviewPack(eid),
+    onSuccess: (data, eid) => setReviewPack({ eid, data }),
+  });
 
   const reqMut = useMutation({
     mutationFn: () => api.requestException({
@@ -39,6 +47,11 @@ export function ExceptionsPage() {
   if (excQ.isLoading) return <div className="card">Loading risk exceptions...</div>;
   if (excQ.error) return <ErrorState message={excQ.error.message} onRetry={excQ.refetch} />;
 
+  const excRows = (excQ.data || []) as unknown as Array<Record<string, unknown>>;
+  const statusDist = countBy(excRows, 'status', 'PENDING');
+  const pendingCount = excRows.filter((r) => r.status === 'PENDING').length;
+  const approvedCount = excRows.filter((r) => r.status === 'APPROVED').length;
+
   return (
     <>
       <div className="page-header">
@@ -47,6 +60,28 @@ export function ExceptionsPage() {
           <p className="page-sub">Temporary &amp; long-term exceptions, compensating controls, multi-step emergency approval</p>
         </div>
       </div>
+
+      <div className="grid grid-4">
+        <div className="kpi-card"><div className="kpi-label">Total Exceptions</div><div className="kpi-value">{excRows.length}</div></div>
+        <div className="kpi-card"><div className="kpi-label">Pending Approval</div><div className="kpi-value">{pendingCount}</div></div>
+        <div className="kpi-card"><div className="kpi-label">Approved</div><div className="kpi-value">{approvedCount}</div></div>
+        <div className="kpi-card"><div className="kpi-label">Rejected / Expired</div><div className="kpi-value">{excRows.length - pendingCount - approvedCount}</div></div>
+      </div>
+
+      {excRows.length > 0 && (
+        <div className="card">
+          <h2>Exception Status Distribution</h2>
+          <div style={{ maxHeight: 200, display: 'flex', justifyContent: 'center' }}>
+            <Doughnut
+              data={{
+                labels: statusDist.labels,
+                datasets: [{ data: statusDist.values, backgroundColor: statusDist.labels.map((_, i) => PALETTE[i % PALETTE.length]), borderWidth: 0 }],
+              }}
+              options={{ maintainAspectRatio: false, plugins: { legend: { position: 'right' } } }}
+            />
+          </div>
+        </div>
+      )}
 
       <form className="card" onSubmit={(e: React.FormEvent) => { e.preventDefault(); reqMut.mutate(); }}>
         <h2>Request Exception</h2>
@@ -94,7 +129,9 @@ export function ExceptionsPage() {
                         <button type="button" className="btn btn-danger" onClick={() => decMut.mutate({ eid: ex.exception_id, decision: 'REJECTED' })}>Reject</button>
                       </>
                     )}
-                    <a className="btn" href={`/api/v1/exceptions/${ex.exception_id}/review-pack`} target="_blank" rel="noreferrer">Review Pack</a>
+                    <button type="button" className="btn" onClick={() => reviewMut.mutate(ex.exception_id)}>
+                      Review Pack
+                    </button>
                   </div>
                 );
               },
@@ -102,6 +139,18 @@ export function ExceptionsPage() {
           ]}
         />
       </div>
+
+      <DetailDrawer
+        open={Boolean(reviewPack)}
+        title={reviewPack ? `Exception Review Pack · ${reviewPack.eid}` : ''}
+        onClose={() => setReviewPack(null)}
+      >
+        {reviewPack && (
+          <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, margin: 0 }}>
+            {JSON.stringify(reviewPack.data, null, 2)}
+          </pre>
+        )}
+      </DetailDrawer>
     </>
   );
 }

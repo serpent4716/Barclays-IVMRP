@@ -10,12 +10,15 @@ export function RemediationPage() {
   const qc = useQueryClient();
   const tasksQ = useQuery({ queryKey: ['tasks'], queryFn: api.getTasks });
   const unownedQ = useQuery({ queryKey: ['unowned'], queryFn: api.getUnownedFindings });
+  const breachesQ = useQuery({ queryKey: ['sla-breaches'], queryFn: api.getSlaBreaches });
+  const forecastQ = useQuery({ queryKey: ['sla-forecast'], queryFn: api.getSlaForecast });
 
   const [tid, setTid] = useState('');
   const [status, setStatus] = useState('IN_PROGRESS');
   const [note, setNote] = useState('');
   const [evidence, setEvidence] = useState('');
   const [errMsg, setErrMsg] = useState('');
+  const [scanMsg, setScanMsg] = useState('');
 
   const updateMut = useMutation({
     mutationFn: () => api.updateTask(tid, { status, note, evidence_link: evidence || undefined }),
@@ -26,6 +29,16 @@ export function RemediationPage() {
   const ticketMut = useMutation({
     mutationFn: (taskId: string) => api.createTicketForTask(taskId, 'jira'),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['tasks'] }),
+  });
+
+  const slaScanMut = useMutation({
+    mutationFn: api.runSlaAndExpiryScan,
+    onSuccess: (res) => {
+      setScanMsg(`SLA scan complete: ${String(res.new_breaches ?? 0)} new breach(es), ${String(res.expired_exceptions ?? 0)} expired exception(s)`);
+      qc.invalidateQueries({ queryKey: ['sla-breaches'] });
+      qc.invalidateQueries({ queryKey: ['sla-forecast'] });
+      qc.invalidateQueries({ queryKey: ['tasks'] });
+    },
   });
 
   if (tasksQ.isLoading) return <div className="card">Loading remediation queue...</div>;
@@ -39,10 +52,19 @@ export function RemediationPage() {
     <>
       <div className="page-header">
         <div>
-          <h1>Remediation Tracking</h1>
-          <p className="page-sub">State-machine enforced task workflow, evidence notes, SLA clocks, and unowned queue</p>
+          <h1>Remediation Tracking &amp; SLA Governance</h1>
+          <p className="page-sub">State-machine enforced task workflow, ownership, SLA breach detection, and breach forecast</p>
         </div>
+        <button type="button" className="btn btn-primary" onClick={() => slaScanMut.mutate()} disabled={slaScanMut.isPending}>
+          {slaScanMut.isPending ? 'Scanning...' : 'Run SLA & Expiry Scan'}
+        </button>
       </div>
+
+      {scanMsg && (
+        <div className="card" style={{ borderLeft: '4px solid var(--ok)' }}>
+          {scanMsg}
+        </div>
+      )}
 
       {taskRows.length > 0 && (
         <div className="grid grid-2">
@@ -104,15 +126,17 @@ export function RemediationPage() {
       </form>
 
       <div className="card">
-        <h2>Task Queue</h2>
+        <h2>Task Queue (Click any row to select)</h2>
         <DataTable
           rows={(tasksQ.data || []) as unknown as Array<Record<string, unknown>>}
           storageKey="tasks_tbl"
+          onRowClick={(r) => setTid(String(r.task_id))}
           columns={[
             { key: 'task_id', label: 'Task' },
             { key: 'cve_id', label: 'CVE / ID' },
             { key: 'asset_name', label: 'Asset' },
-            { key: 'fix_team', label: 'Team' },
+            { key: 'fix_team', label: 'Fix Team' },
+            { key: 'business_owner', label: 'Business Owner' },
             { key: 'urgency', label: 'Urgency', render: (r) => <UrgencyBadge urgency={String(r.urgency)} /> },
             { key: 'status', label: 'Status', render: (r) => <StatusBadge status={String(r.status)} /> },
             { key: 'due_date', label: 'Due Date' },
@@ -122,12 +146,42 @@ export function RemediationPage() {
               render: (r) => {
                 const t = r as unknown as TaskItem;
                 return t.ticket_key ? <code>{t.ticket_key}</code> : (
-                  <button type="button" className="btn" onClick={() => ticketMut.mutate(t.task_id)}>Create Ticket</button>
+                  <button type="button" className="btn" onClick={(e) => { e.stopPropagation(); ticketMut.mutate(t.task_id); }}>Create Ticket</button>
                 );
               },
             },
           ]}
         />
+      </div>
+
+      <div className="grid grid-2">
+        <div className="card">
+          <h2>SLA Breach Events ({breachesQ.data?.breaches?.length ?? 0})</h2>
+          <DataTable
+            rows={(breachesQ.data?.breaches || []) as Array<Record<string, unknown>>}
+            storageKey="sla_breaches_tbl"
+            columns={[
+              { key: 'task_id', label: 'Task' },
+              { key: 'sla_category', label: 'SLA Tier' },
+              { key: 'days_overdue', label: 'Days Overdue' },
+              { key: 'escalated_to', label: 'Escalated To' },
+            ]}
+          />
+        </div>
+
+        <div className="card">
+          <h2>SLA Breach Likelihood Forecast</h2>
+          <DataTable
+            rows={(forecastQ.data?.forecasts || []) as Array<Record<string, unknown>>}
+            storageKey="sla_forecast_tbl"
+            columns={[
+              { key: 'task_id', label: 'Task' },
+              { key: 'fix_team', label: 'Team' },
+              { key: 'breach_likelihood', label: 'Likelihood', render: (r) => <UrgencyBadge urgency={String(r.breach_likelihood || 'LOW')} /> },
+              { key: 'days_remaining', label: 'Days Left' },
+            ]}
+          />
+        </div>
       </div>
 
       {unownedQ.data && unownedQ.data.count > 0 && (

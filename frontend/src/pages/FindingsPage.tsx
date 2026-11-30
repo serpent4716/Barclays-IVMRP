@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useQuery, useMutation } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, Finding } from '../api/client';
 import { DataTable } from '../components/DataTable';
 import { DetailDrawer } from '../components/DetailDrawer';
@@ -8,8 +8,22 @@ import { ErrorState } from '../components/States';
 import { Bar, Doughnut, PALETTE, URGENCY_COLORS, countBy } from '../components/Charts';
 
 export function FindingsPage() {
+  const qc = useQueryClient();
   const [selected, setSelected] = useState<Finding | null>(null);
+  const [reassignTeam, setReassignTeam] = useState('');
+  const [saveAsRule, setSaveAsRule] = useState(false);
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['findings'], queryFn: api.getFindings });
+
+  const assignMut = useMutation({
+    mutationFn: ({ fid, team, saveRule }: { fid: string; team: string; saveRule: boolean }) =>
+      api.assignFinding(fid, { team, save_as_rule: saveRule }),
+    onSuccess: () => {
+      setReassignTeam('');
+      setSaveAsRule(false);
+      qc.invalidateQueries({ queryKey: ['findings'] });
+      qc.invalidateQueries({ queryKey: ['finding-why', selected?.finding_id] });
+    },
+  });
 
   const detailQ = useQuery({
     queryKey: ['finding-detail', selected?.finding_id],
@@ -101,6 +115,7 @@ export function FindingsPage() {
             { key: 'risk_score', label: 'Score', render: (r) => <strong>{String(r.risk_score)}/100</strong> },
             { key: 'urgency', label: 'Urgency', render: (r) => <UrgencyBadge urgency={String(r.urgency)} /> },
             { key: 'fix_team', label: 'Fix Team' },
+            { key: 'business_owner', label: 'Business Owner' },
             { key: 'status', label: 'Status', render: (r) => <StatusBadge status={String(r.status)} /> },
           ]}
         />
@@ -138,6 +153,37 @@ export function FindingsPage() {
                 <div className="muted">Attack Paths: {((why.attack_paths?.paths_through_asset as string[]) || []).length} path(s)</div>
               </div>
             )}
+
+            <div className="card">
+              <h3>Ownership &amp; Routing</h3>
+              <div className="muted" style={{ marginBottom: 8 }}>
+                Fix Team: <strong>{selected.fix_team}</strong> · Business Owner: <strong>{selected.business_owner}</strong>
+              </div>
+              <form
+                className="row-gap"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (reassignTeam.trim()) {
+                    assignMut.mutate({ fid: selected.finding_id, team: reassignTeam.trim(), saveRule: saveAsRule });
+                  }
+                }}
+              >
+                <input
+                  className="input"
+                  style={{ flex: 1 }}
+                  placeholder="Reassign team (e.g. backend-dev-team)"
+                  value={reassignTeam}
+                  onChange={(e) => setReassignTeam(e.target.value)}
+                />
+                <label className="row-gap" style={{ gap: 6, fontSize: 12 }}>
+                  <input type="checkbox" checked={saveAsRule} onChange={(e) => setSaveAsRule(e.target.checked)} />
+                  <span>Save as rule</span>
+                </label>
+                <button type="submit" className="btn btn-primary" disabled={assignMut.isPending}>
+                  {assignMut.isPending ? 'Assigning...' : 'Assign'}
+                </button>
+              </form>
+            </div>
 
             {Array.isArray(detail?.risk_factors) && (
               <div className="card">
