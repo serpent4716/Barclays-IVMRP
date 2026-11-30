@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { ReactFlow, Background, Controls, Node, Edge, MarkerType, Position } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, RefreshCw } from 'lucide-react';
 import { api } from '../api/client';
 import { ErrorState } from '../components/States';
 import { DataTable } from '../components/DataTable';
@@ -205,6 +205,15 @@ export function AttackPathsPage() {
           <p className="page-sub">Select any ranked path below to isolate its exact ingress-to-crown-jewel chain and enabling CVEs</p>
         </div>
         <div className="row-gap">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => graphQ.refetch()}
+            disabled={graphQ.isFetching}
+          >
+            <RefreshCw size={14} />
+            {graphQ.isFetching ? 'Refreshing...' : 'Refresh Graph'}
+          </button>
           <button
             type="button"
             className={`btn ${selectedPathIdx === null ? 'btn-primary' : ''}`}
