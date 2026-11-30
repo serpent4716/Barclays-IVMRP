@@ -1,16 +1,68 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { LogOut, Search } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { LogOut, Radio, Search } from 'lucide-react';
+import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { NAV_SECTIONS, formatRoleLabel } from '../auth/roles';
 import { AiAssistantOverlay } from './AiAssistantOverlay';
 
+const DEMO_STREAM_CVES = [
+  { host: '10.10.1.15', asset: 'payment-api-prod', title: 'Live RCE in Payment Gateway Deserializer', cvss_score: 9.8, category: 'java-library', cwe: 'CWE-502' },
+  { host: '10.10.1.22', asset: 'customer-portal-ui', title: 'Live XSS & Token Exfiltration in Portal UI', cvss_score: 8.6, category: 'web-app', cwe: 'CWE-79' },
+  { host: '10.10.0.5', asset: 'lb-prod', title: 'Live TLS Session Ticket Memory Disclosure', cvss_score: 7.5, category: 'network', cwe: 'CWE-200' },
+  { host: '10.10.3.10', asset: 'core-db-prod', title: 'Live Privilege Escalation in Core DB Engine', cvss_score: 9.1, category: 'database', cwe: 'CWE-269' },
+  { host: '10.10.4.12', asset: 'iam-directory', title: 'Live SAML Assertion Signature Bypass', cvss_score: 9.4, category: 'iam', cwe: 'CWE-347' },
+];
+
 export function AppShell() {
   const { user, logout } = useAuth();
+  const qc = useQueryClient();
   const loc = useLocation();
   const nav = useNavigate();
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
+  const [simActive, setSimActive] = useState(false);
+  const [simStatus, setSimStatus] = useState('');
+  const simCancelRef = useRef(false);
+
+  const toggleSimulation = async () => {
+    if (simActive) {
+      simCancelRef.current = true;
+      setSimActive(false);
+      setSimStatus('Live CVE stream stopped.');
+      return;
+    }
+    simCancelRef.current = false;
+    setSimActive(true);
+    const today = new Date().toISOString().slice(0, 10);
+    const stamp = String(Date.now()).slice(-4);
+    for (let i = 0; i < DEMO_STREAM_CVES.length; i++) {
+      if (simCancelRef.current) break;
+      const item = DEMO_STREAM_CVES[i];
+      const cveId = `CVE-2026-${stamp}${i + 1}`;
+      setSimStatus(`Streaming ${i + 1}/${DEMO_STREAM_CVES.length}: ${cveId} on ${item.asset} (CVSS ${item.cvss_score})...`);
+      try {
+        await api.uploadScan([{ ...item, cve_id: cveId, first_seen: today }]);
+        qc.invalidateQueries({ queryKey: ['findings'] });
+        qc.invalidateQueries({ queryKey: ['op-queues'] });
+        qc.invalidateQueries({ queryKey: ['op-health'] });
+        qc.invalidateQueries({ queryKey: ['tasks'] });
+        qc.invalidateQueries({ queryKey: ['executive-metrics'] });
+        qc.invalidateQueries({ queryKey: ['sla-forecast'] });
+        qc.invalidateQueries({ queryKey: ['team-metrics'] });
+        qc.invalidateQueries({ queryKey: ['attack-paths-graph'] });
+        setSimStatus(`Ingested & prioritized ${i + 1}/${DEMO_STREAM_CVES.length}: ${cveId} on ${item.asset}`);
+      } catch (err) {
+        setSimStatus(`Stream error on ${cveId}: ${err instanceof Error ? err.message : 'failed'}`);
+        break;
+      }
+      if (i < DEMO_STREAM_CVES.length - 1 && !simCancelRef.current) {
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+    }
+    setSimActive(false);
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -81,6 +133,19 @@ export function AppShell() {
               {formatRoleLabel(user.role, user.team)}
             </span>
 
+            {(user.role === 'analyst' || user.role === 'admin') && (
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={toggleSimulation}
+                aria-label={simActive ? 'Stop live CVE ingestion simulation' : 'Start live CVE ingestion simulation'}
+                title={simActive ? 'Stop live CVE stream' : 'Simulate live CVE ingestion'}
+                style={simActive ? { borderColor: 'var(--primary)', color: 'var(--primary)' } : undefined}
+              >
+                <Radio size={16} />
+              </button>
+            )}
+
             <button
               type="button"
               className="icon-btn"
@@ -102,6 +167,33 @@ export function AppShell() {
       </main>
 
       <AiAssistantOverlay />
+
+      {simStatus && (
+        <div
+          role="status"
+          className="card"
+          style={{
+            position: 'fixed',
+            bottom: 20,
+            left: 20,
+            zIndex: 60,
+            padding: '10px 14px',
+            borderLeft: '4px solid var(--primary)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            maxWidth: 420,
+            fontSize: 12.5,
+          }}
+        >
+          <span>{simStatus}</span>
+          {!simActive && (
+            <button type="button" className="btn" style={{ padding: '2px 8px', fontSize: 11 }} onClick={() => setSimStatus('')}>
+              Dismiss
+            </button>
+          )}
+        </div>
+      )}
 
       {cmdOpen && (
         <div className="drawer-backdrop" role="dialog" aria-modal="true" aria-label="Quick navigation" style={{ justifyContent: 'center', alignItems: 'flex-start', paddingTop: 90 }} onClick={() => setCmdOpen(false)}>

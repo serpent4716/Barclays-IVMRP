@@ -194,6 +194,16 @@ export const api = {
     apiFetch<Record<string, unknown>>('/api/v1/imports/preview', { method: 'POST', body: JSON.stringify(body) }),
   createImport: (body: Record<string, unknown>) =>
     apiFetch<Record<string, unknown>>('/api/v1/imports', { method: 'POST', body: JSON.stringify(body) }),
+  uploadScan: (records: Array<Record<string, unknown>>, sourceName = 'Live Stream Simulator') =>
+    apiFetch<Record<string, unknown>>('/api/sources/upload', {
+      method: 'POST',
+      body: JSON.stringify({
+        source_id: 'LIVE-SIM',
+        source_name: sourceName,
+        source_type: 'Real-Time Stream',
+        records,
+      }),
+    }),
   getImports: () => apiFetch<{ jobs: Array<Record<string, unknown>> }>('/api/v1/imports'),
   getImportErrors: (jobId: string) => apiFetch<{ errors: Array<Record<string, unknown>> }>(`/api/v1/imports/${jobId}/errors`),
   replayImport: (jobId: string) => apiFetch(`/api/v1/imports/${jobId}/replay`, { method: 'POST' }),
