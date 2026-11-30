@@ -3,7 +3,7 @@
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 [![Framework](https://img.shields.io/badge/Framework-Flask%203.x-lightgrey.svg)](https://flask.palletsprojects.com/)
 [![Docker](https://img.shields.io/badge/Docker-Compose%20Ready-2496ED.svg?logo=docker&logoColor=white)](https://www.docker.com/)
-[![Database](https://img.shields.io/badge/Database-SQLite%20(WAL)-blue.svg)](https://www.sqlite.org/)
+[![Database](https://img.shields.io/badge/Database-PostgreSQL%2016-blue.svg)](https://www.postgresql.org/)
 [![AI](https://img.shields.io/badge/AI-Google%20Gemini%20Flash-orange.svg)](https://aistudio.google.com/)
 [![Local AI](https://img.shields.io/badge/Local%20AI-Ollama-black.svg)](https://ollama.com/)
 [![Tests](https://img.shields.io/badge/Tests-Passing%20(100%25)-brightgreen.svg)](#testing)
@@ -26,14 +26,15 @@ An enterprise vulnerability management and automated risk prioritization platfor
   - `HIGH` (Score ≥ 60) → Fix within **7 days**
   - `MEDIUM` (Score ≥ 40) → Fix within **30 days**
   - `LOW` (Backlog) → Fix within **90 days**
-- **Non-Destructive Persistence (SQLite)**: Tasks, remediation statuses (`ASSIGNED → IN_PROGRESS → REMEDIATED → VERIFIED → CLOSED`), reassignments, exceptions, and audit logs are permanently persisted across restarts and pipeline re-runs.
-- **6 Role-Tailored Dashboards**:
-  - **Executive / CISO**: High-level risk posture, interactive Chart.js urgency doughnut chart, BU risk breakdown, top risks, attack path topology, and AI board summary.
-  - **Security Analyst**: Full findings catalog with real-time search and multi-filter bar, scanner sources, SVG attack path topology, and AI queries.
-  - **Vulnerability Manager**: Team workload visual chart, overdue escalations, alert banner, automated housekeeping scan, reassignment, and exception approval.
-  - **Asset Owner / Fix Team**: Filtered remediation queues by team, real-time search, remediation advice, and exception requests.
-  - **Auditor**: Full immutable audit trail, exception registry, and scoring configurations.
-  - **Platform Admin**: System configuration with dynamic scoring/SLA tuning, asset inventory, pipeline controls, and AI health checks.
+- **Non-Destructive Persistence (PostgreSQL 16 + Alembic)**: Tasks, remediation statuses (`ASSIGNED → IN_PROGRESS → REMEDIATED → VERIFIED → CLOSED`), reassignments, exceptions, and hash-chained audit logs are permanently persisted across restarts and pipeline re-runs.
+- **Role-Differentiated Dashboards & React SPA**:
+  - **Public Landing Page (`/`) & Role/Team Auth (`/login`)**: Platform overview, OS/browser automatic light/dark theme, and Sign In / Sign Up with role selection and per-team **Remediation Team** accounts.
+  - **Executive / CISO**: High-level outcome & risk posture view (Risk Trend Over Time, Business-Service Heatmap, Crown-Jewel Exposure, MTTR, and AI Board Brief).
+  - **Security Analyst**: Deep operational telemetry (4-chart 2×2 grid, Exploitability & Threat Intel signals, Findings drawer with Ownership & Reassignment + Save-as-Rule, Attack Path & Choke-Point What-If simulator, and top-right 2-minute Live CVE Stream Simulator).
+  - **Manager**: Concise Team Workload & SLA Breach Risk summary.
+  - **Remediation Team (`owner`)**: Team-scoped remediation queues, SLA breach events & likelihood forecast, evidence notes, and exception requests.
+  - **Auditor**: Tamper-evident hash-chained audit trail, verification, and exception review packs.
+  - **Platform Admin**: Dynamic scoring/SLA tuning, NVD/EPSS/KEV feed status, connectors, API keys, and user management.
 - **Interactive Visual Analytics & Network Topology**:
   - **Chart.js Visualizations**: Interactive doughnut chart of urgency distribution, BU comparative bar charts, and team workload/overdue distribution.
   - **Attack Path Topology Canvas**: SVG-rendered network diagram mapping attacker hops from perimeter ingress to crown jewels with clickable node inspection and active attack traversal highlighting.
