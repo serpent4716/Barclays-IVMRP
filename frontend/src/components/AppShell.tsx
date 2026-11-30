@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { LogOut, Search } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
-import { NAV_SECTIONS } from '../auth/roles';
+import { NAV_SECTIONS, formatRoleLabel } from '../auth/roles';
 import { AiAssistantOverlay } from './AiAssistantOverlay';
 
 export function AppShell() {
@@ -78,7 +78,7 @@ export function AppShell() {
             </button>
 
             <span className="role-pill" title={`Signed in as ${user.username}`}>
-              {user.role}
+              {formatRoleLabel(user.role, user.team)}
             </span>
 
             <button

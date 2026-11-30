@@ -90,7 +90,7 @@ def signup():
     if not is_admin_caller:
         if requested_role == 'admin':
             return jsonify(error='cannot self-register as admin'), 403
-        role = 'analyst'
+        role = requested_role if requested_role in ('analyst', 'owner', 'executive', 'manager', 'auditor', 'verifier') else 'analyst'
     else:
         if requested_role not in ['analyst', 'manager', 'owner', 'executive', 'auditor', 'admin']:
             return jsonify(error='invalid role selected'), 400

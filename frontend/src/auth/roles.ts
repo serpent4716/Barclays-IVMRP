@@ -34,6 +34,31 @@ export const NAV_SECTIONS: NavSection[] = [
   { id: 'governance', path: '/governance', label: 'Governance', roles: ['auditor', 'admin'] },
 ];
 
+export const ROLE_LABELS: Record<Role, string> = {
+  executive: 'Executive',
+  analyst: 'Security Analyst',
+  manager: 'Manager',
+  owner: 'Remediation Team',
+  auditor: 'Auditor',
+  admin: 'Platform Admin',
+};
+
+export const TEAM_OPTIONS = [
+  'backend-dev-team',
+  'frontend-team',
+  'infra-ops-team',
+  'cloud-ops-team',
+  'platform-team',
+  'dba-team',
+  'iam-ops-team',
+  'security-triage-team',
+];
+
+export function formatRoleLabel(role: Role, team?: string | null): string {
+  const base = ROLE_LABELS[role] || role;
+  return role === 'owner' && team ? `${base} (${team})` : base;
+}
+
 export function defaultPathForRole(role: Role): string {
   if (role === 'executive') return '/executive';
   if (role === 'owner') return '/remediation';

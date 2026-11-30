@@ -6,7 +6,7 @@ interface AuthContextValue {
   loading: boolean;
   theme: 'light' | 'dark';
   login: (username: string, password: string) => Promise<User>;
-  signup: (username: string, password: string, fullName?: string) => Promise<User>;
+  signup: (username: string, password: string, fullName?: string, role?: string, team?: string) => Promise<User>;
   logout: () => Promise<void>;
 }
 
@@ -78,8 +78,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return u;
   };
 
-  const signup = async (username: string, password: string, fullName?: string) => {
-    const res = await api.signup(username, password, fullName);
+  const signup = async (username: string, password: string, fullName?: string, role?: string, team?: string) => {
+    const res = await api.signup(username, password, fullName, role, team);
     localStorage.setItem('ivmrp_token', res.token);
     const u = await _extractUser(res);
     setUser(u);

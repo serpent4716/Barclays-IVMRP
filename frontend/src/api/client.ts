@@ -149,10 +149,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     }),
-  signup: (username: string, password: string, full_name?: string) =>
+  signup: (username: string, password: string, full_name?: string, role?: string, team?: string) =>
     apiFetch<{ token: string; user: User }>('/api/signup', {
       method: 'POST',
-      body: JSON.stringify({ username, password, full_name }),
+      body: JSON.stringify({ username, password, full_name, role, team }),
     }),
   logout: () => apiFetch('/api/logout', { method: 'POST' }),
   me: () => apiFetch<User>('/api/me'),

@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, Info } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
-import { defaultPathForRole } from '../auth/roles';
+import { defaultPathForRole, ROLE_LABELS, TEAM_OPTIONS } from '../auth/roles';
+import type { Role } from '../api/client';
 
 export function AuthPage() {
   const { login, signup } = useAuth();
@@ -17,6 +18,8 @@ export function AuthPage() {
   }, [searchParams]);
   const [username, setUsername] = useState('analyst');
   const [password, setPassword] = useState('analyst123');
+  const [role, setRole] = useState<Role>('analyst');
+  const [team, setTeam] = useState(TEAM_OPTIONS[0]);
   const [showPwd, setShowPwd] = useState(false);
   const [fullName, setFullName] = useState('');
   const [error, setError] = useState('');
@@ -29,7 +32,7 @@ export function AuthPage() {
     try {
       const user = mode === 'login'
         ? await login(username, password)
-        : await signup(username, password, fullName);
+        : await signup(username, password, fullName, role, role === 'owner' ? team : undefined);
       nav(defaultPathForRole(user.role), { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed');
@@ -106,6 +109,44 @@ export function AuthPage() {
             )}
 
             <label style={{ display: 'block' }}>
+              <span className="muted" style={{ display: 'block', marginBottom: 4 }}>Role</span>
+              <select
+                className="select"
+                value={role}
+                onChange={(e) => {
+                  const nextRole = e.target.value as Role;
+                  setRole(nextRole);
+                  if (mode === 'login') {
+                    setUsername(nextRole);
+                    setPassword(`${nextRole}123`);
+                  }
+                }}
+              >
+                {(mode === 'login'
+                  ? (['analyst', 'owner', 'manager', 'executive', 'auditor', 'admin'] as const)
+                  : (['analyst', 'owner', 'manager', 'executive', 'auditor'] as const)
+                ).map((r) => (
+                  <option key={r} value={r}>
+                    {ROLE_LABELS[r]}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {role === 'owner' && (
+              <label style={{ display: 'block' }}>
+                <span className="muted" style={{ display: 'block', marginBottom: 4 }}>Remediation Team</span>
+                <select className="select" value={team} onChange={(e) => setTeam(e.target.value)}>
+                  {TEAM_OPTIONS.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <label style={{ display: 'block' }}>
               <span className="muted" style={{ display: 'block', marginBottom: 4 }}>Password</span>
               <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                 <input
@@ -160,7 +201,7 @@ export function AuthPage() {
                       }
                     }}
                   >
-                    {r}
+                    {ROLE_LABELS[r]}
                   </button>
                 ))}
               </div>
