@@ -310,7 +310,7 @@ def compute_choke_points(detailed_paths: list[dict], findings: dict, assets: dic
             'recommendation': f"Isolate or patch {aname} first to cut {cuts} path(s)",
         })
 
-    choke_points.sort(key=lambda x: (-x['paths_cut'], x['asset_name']))
+    choke_points.sort(key=lambda x: (bool(assets.get(x['asset_id'], {}).get('crown_jewel')), -x['paths_cut'], x['asset_name']))
     return choke_points
 
 
